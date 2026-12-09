@@ -1,0 +1,27 @@
+data_dir = "data"
+
+[llm]
+# DeepSeek 的 OpenAI 兼容端点
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"
+# 优先读环境变量；没有时读这个文件（仓库外）
+api_key_file = "~/.agentrt/deepseek.key"
+timeout_seconds = 180
+# DeepSeek 默认开启 thinking；agent 循环里关掉更便宜、更快。
+# 需要更强推理时删除这一行，或改成 { thinking = { type = "enabled" } }
+extra_body = { thinking = { type = "disabled" } }
+
+[models]
+default = "deepseek-flash"
+decomposer = "deepseek-flash"
+specs = "deepseek-flash"
+executor = "deepseek-flash"
+verifier = "deepseek-flash"
+
+[sandbox]
+backend = "docker"
+default_image = "python:3.12-slim"
+
+[agent]
+max_turns = 30
+max_tool_calls_per_turn = 10

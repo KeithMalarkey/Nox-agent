@@ -1,0 +1,64 @@
+data_dir = "data"
+
+[server]
+host = "127.0.0.1"
+port = 8787
+
+[llm]
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+# api_key_file = "~/.agentrt/openai.key"
+timeout_seconds = 120
+# provider 扩展字段，例如 DeepSeek: { thinking = { type = "disabled" } }
+extra_body = {}
+
+[models]
+default = "gpt-4o-mini"
+decomposer = "gpt-4o"
+specs = "gpt-4o-mini"
+executor = "gpt-4o-mini"
+verifier = "gpt-4o-mini"
+
+[agent]
+max_turns = 30
+max_tool_calls_per_turn = 10
+compact_threshold = 0.7
+keep_turns = 8
+max_tool_output_chars = 4000
+
+[budget]
+default_session_tokens = 500000
+
+[sandbox]
+# local: 仅开发用，无隔离；docker: 生产用
+backend = "local"
+default_image = "python:3.12-slim"
+network_default = false
+
+[auth]
+required = false
+# token -> user_id; 开启 required 后必须提供这里配置的 token
+# tokens = { "dev-token" = "local" }
+# user_id -> tier
+# tiers = { "alice" = "vip" }
+quota_tokens = 500000
+vip_quota_tokens = 2000000
+
+[scheduler]
+max_concurrent = 4
+# 为普通用户保留的槽位（VIP 不能占满）
+reserved_normal = 1
+
+[recovery]
+# 启动后自动续跑被标记为 interrupted 的任务
+resume_on_start = false
+# session.close 时自动归档事件
+archive_on_close = false
+
+[hooks]
+stall_seconds = 300
+message_blocked_seconds = 30
+permission_timeout_seconds = 60
+no_progress_turns = 6
+repeated_call_count = 3
+error_streak_count = 3

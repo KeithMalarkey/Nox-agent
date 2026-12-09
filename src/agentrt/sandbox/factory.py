@@ -1,0 +1,31 @@
+"""Sandbox factory."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from ..config import SandboxConfig
+from .base import Sandbox
+from .docker import DockerSandbox
+from .local import LocalSandbox
+
+_SAFE_RE = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+def _safe(value: str) -> str:
+    return _SAFE_RE.sub("-", value)[:80]
+
+
+def create_sandbox(
+    config: SandboxConfig,
+    workspace: str | Path,
+    task_id: str | None = None,
+    session_id: str | None = None,
+) -> Sandbox:
+    if config.backend == "docker":
+        name = None
+        if task_id:
+            name = f"agentrt-{_safe(session_id or 'ses')}-{_safe(task_id)}"
+        return DockerSandbox(workspace, name=name)
+    return LocalSandbox(workspace)
