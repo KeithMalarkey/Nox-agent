@@ -1,4 +1,4 @@
-"""Textual TUI client for agentrt."""
+"""Textual TUI client for nox."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-from agentrt.agent.loop import Agent, AgentOptions
-from agentrt.llm.base import Usage
-from agentrt.llm.fake import FakeLLM, FakeTurn, fake_call
-from agentrt.tools.base import AllowAllPermissions, ToolContext
-from agentrt.tools.builtin import ROLE_TOOLS, build_registry
+from nox.agent.loop import Agent, AgentOptions
+from nox.llm.base import Usage
+from nox.llm.fake import FakeLLM, FakeTurn, fake_call
+from nox.tools.base import AllowAllPermissions, ToolContext
+from nox.tools.builtin import ROLE_TOOLS, build_registry
 
 
 def build_agent(tmp_path, llm, events, *, max_turns=5):
@@ -112,7 +112,7 @@ async def test_provider_tool_names_are_sanitized(tmp_path):
     assert sent_tools
     assert all("." not in tool["name"] for tool in sent_tools)
 
-    from agentrt.agent.messages import to_llm_messages
+    from nox.agent.messages import to_llm_messages
 
     assistant = [
         message

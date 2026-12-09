@@ -1,8 +1,8 @@
 import asyncio
 
-from agentrt.config import HooksConfig
-from agentrt.events import Event, EventBus
-from agentrt.runtime.monitor import Monitor
+from nox.config import HooksConfig
+from nox.events import Event, EventBus
+from nox.runtime.monitor import Monitor
 
 
 async def test_no_progress_alert():

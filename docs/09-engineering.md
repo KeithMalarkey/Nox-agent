@@ -25,7 +25,7 @@ agent/
 ├── pyproject.toml
 ├── config.example.toml
 ├── docs/
-├── src/agentrt/
+├── src/nox/
 │   ├── __main__.py            # serve / tui / run 子命令
 │   ├── config.py              # TOML + env 配置
 │   ├── models.py              # Session / Task / TaskGraph / Spec / Check / Artifact
@@ -209,7 +209,7 @@ permission_timeout_seconds = 60
 ## 9. 编码约定
 
 - 全量类型标注；数据模型用 dataclass / pydantic。
-- 异常分层：`AgentRTError` → `ConfigError / SandboxError / LLMError / StorageError`。
+- 异常分层：`NoxError` → `ConfigError / SandboxError / LLMError / StorageError`。
 - 工具失败以结果返回，不向外抛。
 - 不引入隐式全局状态；依赖显式注入（bus、repo、sandbox、llm）。
 - 每个模块有最小单测，核心路径有集成测试。

@@ -1,5 +1,5 @@
-from agentrt.agent.context import ContextManager
-from agentrt.agent.messages import AgentMessage
+from nox.agent.context import ContextManager
+from nox.agent.messages import AgentMessage
 
 
 def test_prunes_old_turns_but_keeps_recent():

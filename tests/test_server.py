@@ -3,14 +3,14 @@ from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from agentrt.config import AppConfig, AuthConfig, SandboxConfig
-from agentrt.events import Event, EventBus
-from agentrt.llm.base import Usage
-from agentrt.llm.fake import FakeLLM, FakeTurn, fake_call
-from agentrt.server.app import AgentServer, create_app
-from agentrt.server.permissions import BusPermissionBroker
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
+from nox.config import AppConfig, AuthConfig, SandboxConfig
+from nox.events import Event, EventBus
+from nox.llm.base import Usage
+from nox.llm.fake import FakeLLM, FakeTurn, fake_call
+from nox.server.app import AgentServer, create_app
+from nox.server.permissions import BusPermissionBroker
+from nox.storage.db import Database
+from nox.storage.repo import Repo
 
 
 async def rpc(ws, request_id: int, method: str, params: dict | None = None) -> dict:

@@ -1,9 +1,9 @@
 import asyncio
 
-from agentrt.events import Event, EventBus
-from agentrt.runtime.deps import RuntimeDeps
-from agentrt.runtime.orchestrator import Orchestrator
-from agentrt.tools.builtin import build_registry
+from nox.events import Event, EventBus
+from nox.runtime.deps import RuntimeDeps
+from nox.runtime.orchestrator import Orchestrator
+from nox.tools.builtin import build_registry
 
 
 class FakeAgent:

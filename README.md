@@ -1,4 +1,4 @@
-﻿# agentrt
+# Nox
 
 事件驱动的多 agent 运行时：任务拆解 → spec / executor / verifier 环形流 → 沙箱执行 → 验收交付。
 
@@ -34,9 +34,9 @@
 ```powershell
 uv sync
 uv run pytest -q
-uv run agentrt demo
-uv run agentrt demo-ring
-uv run agentrt demo-e2e
+uv run nox demo
+uv run nox demo-ring
+uv run nox demo-e2e
 ```
 
 - `demo`：脚本化 LLM 跑“写文件 → 结束”。
@@ -46,7 +46,7 @@ uv run agentrt demo-e2e
 真实运行（当前 `config.toml` 已配 DeepSeek + Docker）：
 
 ```powershell
-uv run agentrt run "Create hello.py containing print('hello'). Run it with shell to verify." `
+uv run nox run "Create hello.py containing print('hello'). Run it with shell to verify." `
   --workspace .\workspace --budget 100000 --no-decompose
 ```
 
@@ -56,10 +56,10 @@ uv run agentrt run "Create hello.py containing print('hello'). Run it with shell
 
 ```powershell
 # 终端 1
-uv run agentrt serve
+uv run nox serve
 
 # 终端 2
-uv run agentrt tui --workspace .\workspace
+uv run nox tui --workspace .\workspace
 ```
 
 TUI 命令：`/new <goal>`、`/steer <text>`、`/approve <id>`、`/deny <id>`、`/tasks`、`/stop`、`/quit`。
@@ -68,8 +68,8 @@ WebSocket 默认 `ws://127.0.0.1:8787/ws`，协议见 `docs/08-clients.md`。
 ## 归档与压缩
 
 ```powershell
-uv run agentrt archive <session_id>
-uv run agentrt compact <session_id> --max-chars 4000
+uv run nox archive <session_id>
+uv run nox compact <session_id> --max-chars 4000
 ```
 
 ## 配置
@@ -82,7 +82,7 @@ uv run agentrt compact <session_id> --max-chars 4000
 [llm]
 base_url = "https://api.deepseek.com"
 api_key_env = "DEEPSEEK_API_KEY"
-api_key_file = "~/.agentrt/deepseek.key"
+api_key_file = "~/.nox/deepseek.key"
 extra_body = { thinking = { type = "disabled" } }
 
 [models]
@@ -92,8 +92,8 @@ default = "deepseek-flash"
 把 key 写到仓库外的文件：
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.agentrt" | Out-Null
-notepad "$env:USERPROFILE\.agentrt\deepseek.key"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.nox" | Out-Null
+notepad "$env:USERPROFILE\.nox\deepseek.key"
 ```
 
 或设置环境变量（需重启终端/应用）：
@@ -119,7 +119,7 @@ setx DEEPSEEK_API_KEY "sk-..."
 ## 结构
 
 ```
-src/agentrt/
+src/nox/
 ├── events.py           事件信封 + 进程内 pub/sub
 ├── models.py           Session / Task / TaskGraph / Spec / Check
 ├── config.py           TOML + 环境变量 + key 文件

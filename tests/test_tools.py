@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from agentrt.tools.base import AllowAllPermissions, ToolContext
-from agentrt.tools.builtin import build_registry
+from nox.tools.base import AllowAllPermissions, ToolContext
+from nox.tools.builtin import build_registry
 
 
 def make_ctx(workspace: Path) -> ToolContext:

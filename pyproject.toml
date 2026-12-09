@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentrt"
+name = "nox-agent"
 version = "0.1.0"
-description = "Event-driven multi-agent runtime"
+description = "Nox: event-driven multi-agent runtime"
 requires-python = ">=3.11"
 dependencies = [
     "aiosqlite>=0.20",
@@ -27,13 +27,13 @@ dev = [
 default-groups = ["dev"]
 
 [project.scripts]
-agentrt = "agentrt.__main__:main"
+nox = "nox.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentrt = ["storage/*.sql"]
+nox = ["storage/*.sql"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

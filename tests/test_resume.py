@@ -3,17 +3,17 @@ from pathlib import Path
 
 import pytest
 
-from agentrt.config import AppConfig
-from agentrt.events import Event, EventBus
-from agentrt.llm.base import Usage
-from agentrt.llm.fake import FakeLLM, FakeTurn, fake_call
-from agentrt.models import Session, TaskGraph, TaskStatus
-from agentrt.runtime.deps import RuntimeDeps
-from agentrt.runtime.session import SessionRunner
-from agentrt.server.app import AgentServer
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
-from agentrt.tools.builtin import build_registry
+from nox.config import AppConfig
+from nox.events import Event, EventBus
+from nox.llm.base import Usage
+from nox.llm.fake import FakeLLM, FakeTurn, fake_call
+from nox.models import Session, TaskGraph, TaskStatus
+from nox.runtime.deps import RuntimeDeps
+from nox.runtime.session import SessionRunner
+from nox.server.app import AgentServer
+from nox.storage.db import Database
+from nox.storage.repo import Repo
+from nox.tools.builtin import build_registry
 
 
 def graph_args() -> dict:

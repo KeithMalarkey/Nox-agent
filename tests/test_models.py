@@ -1,4 +1,4 @@
-from agentrt.models import TaskGraph
+from nox.models import TaskGraph
 
 
 def test_root_falls_back_to_first_node():

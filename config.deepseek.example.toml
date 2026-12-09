@@ -5,7 +5,7 @@ data_dir = "data"
 base_url = "https://api.deepseek.com"
 api_key_env = "DEEPSEEK_API_KEY"
 # 优先读环境变量；没有时读这个文件（仓库外）
-api_key_file = "~/.agentrt/deepseek.key"
+api_key_file = "~/.nox/deepseek.key"
 timeout_seconds = 180
 # DeepSeek 默认开启 thinking；agent 循环里关掉更便宜、更快。
 # 需要更强推理时删除这一行，或改成 { thinking = { type = "enabled" } }

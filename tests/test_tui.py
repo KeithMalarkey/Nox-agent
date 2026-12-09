@@ -1,4 +1,4 @@
-from agentrt.tui.app import AgentTUI
+from nox.tui.app import AgentTUI
 
 
 def test_tui_can_be_constructed():

@@ -2,21 +2,21 @@ import asyncio
 import sys
 from pathlib import Path
 
-from agentrt.config import AppConfig
-from agentrt.models import Session, SessionStatus, TaskNode, TaskStatus
-from agentrt.runtime.recovery import recover
-from agentrt.server.app import AgentServer
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
+from nox.config import AppConfig
+from nox.models import Session, SessionStatus, TaskNode, TaskStatus
+from nox.runtime.recovery import recover
+from nox.server.app import AgentServer
+from nox.storage.db import Database
+from nox.storage.repo import Repo
 
 _CRASH_SCRIPT = r"""
 import asyncio
 import sys
 
-from agentrt.events import Event
-from agentrt.models import Session, TaskNode, TaskStatus
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
+from nox.events import Event
+from nox.models import Session, TaskNode, TaskStatus
+from nox.storage.db import Database
+from nox.storage.repo import Repo
 
 
 async def main() -> None:

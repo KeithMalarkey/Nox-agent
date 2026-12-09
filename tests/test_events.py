@@ -1,6 +1,6 @@
 import asyncio
 
-from agentrt.events import Event, EventBus
+from nox.events import Event, EventBus
 
 
 async def test_sink_runs_before_dispatch():

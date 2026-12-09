@@ -37,7 +37,7 @@ class DockerSandbox:
         if not image:
             raise SandboxUnavailable("sandbox.start requires an image")
         self.image = image
-        self.name = self.name or f"agentrt-{(task_id or 'task').replace('/', '-')}"
+        self.name = self.name or f"nox-{(task_id or 'task').replace('/', '-')}"
         await self._run(["docker", "rm", "-f", self.name], check=False)
         argv = [
             "docker",
@@ -46,9 +46,9 @@ class DockerSandbox:
             "--name",
             self.name,
             "--label",
-            "agentrt=1",
+            "nox=1",
             "--label",
-            f"agentrt.task_id={task_id or ''}",
+            f"nox.task_id={task_id or ''}",
             "-v",
             f"{self.workspace}:/workspace",
             "-w",
@@ -124,7 +124,7 @@ async def remove_containers(task_ids: Iterable[str]) -> int:
             "ps",
             "-aq",
             "--filter",
-            f"label=agentrt.task_id={task_id}",
+            f"label=nox.task_id={task_id}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
@@ -132,7 +132,7 @@ async def remove_containers(task_ids: Iterable[str]) -> int:
         container_ids = [line for line in stdout.decode().splitlines() if line.strip()]
         if not container_ids:
             # legacy name without the session prefix
-            container_ids = [f"agentrt-{task_id}"]
+            container_ids = [f"nox-{task_id}"]
         remove = await asyncio.create_subprocess_exec(
             "docker",
             "rm",

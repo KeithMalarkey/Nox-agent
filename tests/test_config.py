@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from agentrt.config import LLMConfig, load_config
+from nox.config import LLMConfig, load_config
 
 
 def test_api_key_prefers_environment(tmp_path: Path, monkeypatch):

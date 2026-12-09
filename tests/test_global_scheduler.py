@@ -1,6 +1,6 @@
 import asyncio
 
-from agentrt.runtime.global_scheduler import GlobalScheduler
+from nox.runtime.global_scheduler import GlobalScheduler
 
 
 async def test_global_limit_is_respected():

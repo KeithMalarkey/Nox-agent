@@ -26,6 +26,6 @@ def create_sandbox(
     if config.backend == "docker":
         name = None
         if task_id:
-            name = f"agentrt-{_safe(session_id or 'ses')}-{_safe(task_id)}"
+            name = f"nox-{_safe(session_id or 'ses')}-{_safe(task_id)}"
         return DockerSandbox(workspace, name=name)
     return LocalSandbox(workspace)

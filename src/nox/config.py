@@ -113,7 +113,7 @@ class AppConfig:
     data_dir: Path = field(default_factory=lambda: Path("data"))
 
     def db_path(self) -> Path:
-        return self.data_dir / "agentrt.sqlite3"
+        return self.data_dir / "nox.sqlite3"
 
     def max_depth(self) -> int:
         return 3

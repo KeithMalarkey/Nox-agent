@@ -1,4 +1,4 @@
-from agentrt.runtime.scheduler import Scheduler, compute_priority
+from nox.runtime.scheduler import Scheduler, compute_priority
 
 
 def test_priority_order():

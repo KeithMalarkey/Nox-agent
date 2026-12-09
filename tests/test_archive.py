@@ -2,11 +2,11 @@ from pathlib import Path
 
 import aiosqlite
 
-from agentrt.events import Event
-from agentrt.models import Session
-from agentrt.storage.archive import archive_session, compact_session
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
+from nox.events import Event
+from nox.models import Session
+from nox.storage.archive import archive_session, compact_session
+from nox.storage.db import Database
+from nox.storage.repo import Repo
 
 
 async def make_repo(tmp_path: Path) -> tuple[Database, Repo]:

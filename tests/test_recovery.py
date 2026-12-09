@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from agentrt.models import Session, SessionStatus, TaskNode, TaskStatus
-from agentrt.runtime.recovery import recover
-from agentrt.storage.db import Database
-from agentrt.storage.repo import Repo
+from nox.models import Session, SessionStatus, TaskNode, TaskStatus
+from nox.runtime.recovery import recover
+from nox.storage.db import Database
+from nox.storage.repo import Repo
 
 
 async def test_recovery_marks_in_flight_tasks(tmp_path: Path):

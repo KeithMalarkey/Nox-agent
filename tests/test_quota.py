@@ -2,9 +2,9 @@ from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from agentrt.config import AppConfig, AuthConfig
-from agentrt.models import Session
-from agentrt.server.app import AgentServer, create_app
+from nox.config import AppConfig, AuthConfig
+from nox.models import Session
+from nox.server.app import AgentServer, create_app
 
 
 async def rpc(ws, request_id: int, method: str, params: dict | None = None) -> dict:

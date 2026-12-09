@@ -2,12 +2,12 @@ import uuid
 
 import pytest
 
-from agentrt.sandbox.docker import DockerSandbox, SandboxUnavailable
+from nox.sandbox.docker import DockerSandbox, SandboxUnavailable
 
 
 @pytest.mark.skipif(not DockerSandbox.available(), reason="docker CLI not installed")
 async def test_docker_sandbox_roundtrip(tmp_path):
-    sandbox = DockerSandbox(tmp_path, name=f"agentrt-test-{uuid.uuid4().hex[:8]}")
+    sandbox = DockerSandbox(tmp_path, name=f"nox-test-{uuid.uuid4().hex[:8]}")
     try:
         try:
             await sandbox.start(

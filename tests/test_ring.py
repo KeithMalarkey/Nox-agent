@@ -1,13 +1,13 @@
 import asyncio
 from pathlib import Path
 
-from agentrt.events import Event, EventBus
-from agentrt.llm.base import Usage
-from agentrt.llm.fake import FakeLLM, FakeTurn, fake_call
-from agentrt.models import Session, TaskNode, TaskStatus
-from agentrt.runtime.deps import RuntimeDeps
-from agentrt.runtime.ring import RingRunner
-from agentrt.tools.builtin import build_registry
+from nox.events import Event, EventBus
+from nox.llm.base import Usage
+from nox.llm.fake import FakeLLM, FakeTurn, fake_call
+from nox.models import Session, TaskNode, TaskStatus
+from nox.runtime.deps import RuntimeDeps
+from nox.runtime.ring import RingRunner
+from nox.tools.builtin import build_registry
 
 CHECKS = [
     {"id": "hello-exists", "kind": "file_exists", "path": "hello.py"},

@@ -36,7 +36,7 @@ async def _printer(event: Event) -> None:
 
 
 async def _demo() -> int:
-    workspace = Path(tempfile.mkdtemp(prefix="agentrt-demo-"))
+    workspace = Path(tempfile.mkdtemp(prefix="nox-demo-"))
     bus = EventBus()
     bus.subscribe(_printer)
 
@@ -46,7 +46,7 @@ async def _demo() -> int:
             FakeTurn(
                 text="Writing hello.py.",
                 tool_calls=[
-                    fake_call("fs.write", path="hello.py", content="print('hello from agentrt')\n")
+                    fake_call("fs.write", path="hello.py", content="print('hello from nox')\n")
                 ],
                 usage=Usage(prompt_tokens=120, completion_tokens=30),
             ),
@@ -100,8 +100,8 @@ async def _demo() -> int:
 async def _demo_e2e() -> int:
     from .runtime.global_scheduler import GlobalScheduler
 
-    workspace = Path(tempfile.mkdtemp(prefix="agentrt-e2e-"))
-    db = Database(Path(tempfile.mkdtemp(prefix="agentrt-e2e-db-")) / "e2e.sqlite3")
+    workspace = Path(tempfile.mkdtemp(prefix="nox-e2e-"))
+    db = Database(Path(tempfile.mkdtemp(prefix="nox-e2e-db-")) / "e2e.sqlite3")
     await db.connect()
     repo = Repo(db)
     bus = EventBus(sink=repo.append_event)
@@ -195,8 +195,8 @@ async def _demo_e2e() -> int:
 
 
 async def _demo_ring() -> int:
-    workspace = Path(tempfile.mkdtemp(prefix="agentrt-ring-"))
-    db = Database(Path(tempfile.mkdtemp(prefix="agentrt-db-")) / "ring.sqlite3")
+    workspace = Path(tempfile.mkdtemp(prefix="nox-ring-"))
+    db = Database(Path(tempfile.mkdtemp(prefix="nox-db-")) / "ring.sqlite3")
     await db.connect()
     repo = Repo(db)
     bus = EventBus(sink=repo.append_event)
@@ -380,7 +380,7 @@ async def _compact(session_id: str, config_path: str | None, max_chars: int) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="agentrt", description="Event-driven multi-agent runtime")
+    parser = argparse.ArgumentParser(prog="nox", description="Event-driven multi-agent runtime")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("demo", help="offline single-agent demo with a scripted LLM")
@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--no-decompose", action="store_true")
 
     initdb = sub.add_parser("initdb", help="create the SQLite database")
-    initdb.add_argument("--path", default="data/agentrt.sqlite3")
+    initdb.add_argument("--path", default="data/nox.sqlite3")
 
     archive = sub.add_parser("archive", help="archive a session's events to a separate file")
     archive.add_argument("session_id")
