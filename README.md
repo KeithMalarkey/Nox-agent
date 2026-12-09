@@ -146,7 +146,7 @@ src/nox/
 - **多任务 DAG**：todo CLI（实现 + 单测 + README），3 个任务全部 `done`，165,380 tokens；workspace 内 `python -m unittest -v` 16 个测试通过。
 - Docker 容器内 `python hello.py`、workspace volume 挂载、断网均正常。
 - DeepSeek 工具名兼容处理：`fs.read` → `fs_read` 发送，响应映射回内部名。
-- 测试：67 passed；`ruff` 全绿。
+- 测试：66 passed，1 个 Docker 测试按需 skip；`ruff` 全绿。
 
 调优过程中修掉的问题：
 

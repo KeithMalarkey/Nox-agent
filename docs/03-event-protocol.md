@@ -1,5 +1,7 @@
 # 事件协议与事件类型
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
 > 状态：v0.1（基于 pi agent 设计）｜ 更新：2026-12-08
 > 来源：`@earendil-works/pi-agent-core` 的事件模型（Agent + subscribe）。
 

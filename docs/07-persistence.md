@@ -1,5 +1,15 @@
 # 持久化与恢复（SQLite）
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)；schema 以 `src/nox/storage/schema.sql` 为准。
+
+## 0. 实现偏差（以代码为准）
+
+- 实际 schema 额外包含 `users`（tier / quota）、`sessions.tier/archived/archive_path`。
+- 没有独立 writer 队列：`Repo` 用 `asyncio.Lock` 串行化写事务。
+- `messages` 表存在；事件仍是事实来源。
+- 归档/压缩已实现（`storage/archive.py` + CLI `archive/compact`）。
+- 启动恢复标记 `interrupted`；`[recovery].resume_on_start` 可自动重跑。
+
 > 状态：v0.1（提案）｜ 更新：2026-12-08
 > 目标：崩溃后能恢复到"可继续执行"的状态，且全链路可审计、可 replay。
 

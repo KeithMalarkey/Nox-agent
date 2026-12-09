@@ -1,34 +1,69 @@
-# Agent 项目文档索引
+# Nox 文档索引
 
-> 更新：2026-12-08
+> 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）｜ 更新：2026-12-09
+> 当前验证：**66 passed，1 个 Docker 测试按需 skip**；ruff 全绿；DeepSeek + Docker 真实链路已跑通。
+> **实现以 [09-工程实现](09-engineering.md) 和 [11-实现状态映射](11-implementation-status.md) 为准。**
 
 ## 文档
 
-| 编号 | 文档 | 状态 |
-|---|---|---|
-| 00 | [需求规格](00-requirements.md) | v1.0 已定 |
-| 01 | [设计记录](01-design-notes.md) | v0.2 进行中（02–10 已覆盖） |
-| 02 | [工具系统](02-tool-system.md) | v1.0 已定 |
-| 03 | [事件协议与事件类型](03-event-protocol.md) | v1.0 已定（pi 模型） |
-| 04 | [任务模型与状态机](04-task-model.md) | v1.0 已定（多用户外围延后） |
-| 05 | [Agent 循环与上下文管理](05-agent-loop.md) | v1.0 已定 |
-| 06 | [Supervisor 逻辑](06-supervisor.md) | v1.0 已定 |
-| 07 | [持久化与恢复](07-persistence.md) | v1.0 已定 |
-| 08 | [客户端接入](08-clients.md) | v1.0 已定 |
-| 09 | [工程实现](09-engineering.md) | v1.0 已定 |
-| 10 | [平台与多租户](10-platform.md) | v0.1 外围 |
+| 编号 | 文档 | 类型 | 状态 |
+|---|---|---|---|
+| 00 | [需求规格](00-requirements.md) | 需求 | v1.0 |
+| 01 | [设计记录](01-design-notes.md) | 历史设计 | 保留 |
+| 02 | [工具系统](02-tool-system.md) | 设计 | 已实现 |
+| 03 | [事件协议](03-event-protocol.md) | 设计 | 已实现 |
+| 04 | [任务模型与状态机](04-task-model.md) | 设计 | 已实现（有偏差） |
+| 05 | [Agent 循环与上下文](05-agent-loop.md) | 设计 | 已实现（有偏差） |
+| 06 | [Supervisor 逻辑](06-supervisor.md) | 设计 | 已实现（有偏差） |
+| 07 | [持久化与恢复](07-persistence.md) | 设计 | 已实现 |
+| 08 | [客户端接入](08-clients.md) | 设计 | 已实现（基础版） |
+| 09 | [工程实现](09-engineering.md) | **实际实现** | v2.0 |
+| 10 | [平台与多租户](10-platform.md) | 设计 | 基础版已实现 |
+| 11 | [实现状态映射](11-implementation-status.md) | **实现对照** | v1.0 |
 
-## 已定决策速查
+## 架构快照
 
-| 主题 | 结论 |
+```
+用户 / WebSocket 客户端 / TUI
+        │
+        ▼
+EventBus（先写 SQLite，再投递订阅者）
+        │
+        ▼
+SessionRunner
+  ├── Decomposer（LLM）→ TaskGraph（DAG）
+  ├── TaskTable + wave 调度
+  ├── GlobalScheduler（跨会话槽位 / 普通用户保留位）
+  └── RingRunner（每个叶子任务）
+        ├── specs    → submit_spec（Check 校验）
+        ├── DockerSandbox（每 task 一容器，workspace volume）
+        ├── executor → 工具执行
+        └── verifier → assert.run → submit_verdict
+                │
+                ├── 失败 → executor 重试 / spec 重写 / 单叶子 replan
+                └── monitor hooks → orchestrator steer / abort / escalate
+```
+
+## 已定决策速查（与代码一致）
+
+| 主题 | 实际结论 |
 |---|---|
-| 语言 / 框架 | Python，无框架，自研 runtime |
-| 架构 | 事件驱动，进程内 pub/sub EventBus（双向） |
-| 持久化 | SQLite；日志与交付物持久化，容器环境不保留 |
-| Agent 层次 | Worker（spec / executor / verifier 三个独立 agent） + Supervisor（decomposer / monitor / orchestrator） |
-| 协作 | 环形流：spec → executor → verifier → 未通过回 spec |
-| 验收 | 混合 spec：requirements + checks（auto 断言 + judge） |
-| 终止 | spec 规则 / session 级 token 预算 / max turns |
-| 沙箱 | Docker，每 task 一容器，spec 指定镜像，workspace volume 挂载 |
-| 网络 | 默认断网，需授权；超时拒绝 |
-| 工具 | 宿主侧描述与授权，容器内执行；按 role 下发 toolset |
+| 语言 / 构建 | Python 3.11+，**uv** 管理依赖与虚拟环境 |
+| 架构 | 事件驱动，进程内 pub/sub EventBus |
+| 持久化 | SQLite（WAL + `synchronous=FULL`），事件先落库再派发 |
+| Agent 层次 | Worker（spec / executor / verifier）+ Supervisor（decomposer / monitor / orchestrator） |
+| 协作 | 环形流：spec → executor → verifier，失败按类型回退 |
+| 验收 | requirements + checks；`judge` 暂未配置，spec prompt 禁止使用 |
+| 终止 | checks / session 预算 / **task 预算 90k** / max turns |
+| 沙箱 | Docker，每 task 一容器，workspace volume 挂载；Docker 已实测 |
+| 网络 | 容器默认断网；细粒度联网授权尚未接入 |
+| 工具 | 按 role 下发；工具名对 DeepSeek/OpenAI 做规范化 |
+| 任务 id | 持久化时加 graph 前缀，保证全局唯一 |
+| 恢复 | 启动标记 `interrupted`，可配置自动 resume |
+| 客户端 | aiohttp WebSocket + JSON 帧；Textual TUI |
+
+## 阅读顺序
+
+1. 先看 [11-实现状态映射](11-implementation-status.md)：了解设计与实际的差异。
+2. 再看 [09-工程实现](09-engineering.md)：目录、模块、配置、生命周期。
+3. 需要理解背景时，按需读 01–08；它们是设计记录，不是当前代码规范。

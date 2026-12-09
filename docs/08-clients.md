@@ -1,5 +1,15 @@
 # 客户端接入（TUI / Web）
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
+## 0. 实现偏差（以代码为准）
+
+- WebSocket 服务已实现；**Web 前端未实现**，TUI 已实现（Textual 单文件）。
+- 实际 RPC 额外包含：`session.archive`、`session.compact`、`run.resume`。
+- `user.follow_up` 目前返回未接入。
+- `auth.login` 返回 `tier / quota_tokens / used_tokens`。
+- 订阅支持 `from_seq` 回放 + 按 seq 去重。
+
 > 状态：v1.0（实现方定稿）｜ 更新：2026-12-08
 
 ## 1. 统一协议

@@ -1,10 +1,12 @@
 # 需求规格
 
+> 实现状态：见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。本文档保留需求定义。
+
 > 状态：v1.0（设计决策已由实现方按可行性敲定）｜ 更新：2026-12-08
 
 ## 1. 产品定位
 
-多用户 agent 服务：用户提交目标，系统自动拆解为任务图，调度多个 agent 在沙箱中执行、验收，最终交付 workspace 变更与报告。
+**Nox**：多用户 agent 服务。用户提交目标，系统自动拆解为任务图，调度多个 agent 在沙箱中执行、验收，最终交付 workspace 变更与报告。
 
 ## 2. 用户与场景
 
@@ -25,8 +27,8 @@
 | FR-5 | 沙箱执行 | 每 task 一容器，workspace volume 挂载，镜像由 spec 指定 |
 | FR-6 | 工具系统 | 按 role 下发工具集；宿主授权、容器执行；结果信封 |
 | FR-7 | 事件总线 | 进程内 pub/sub，事件先落库再派发，可 replay |
-| FR-8 | 客户端 | TUI 与 Web 客户端，共用 WebSocket 协议；支持断线重连 |
-| FR-9 | 授权与安全 | 联网/新镜像/扩预算需批准；超时拒绝；客户端不能直接执行工具 |
+| FR-8 | 客户端 | TUI 已实现；WebSocket 协议已就绪，Web 前端未实现 |
+| FR-9 | 授权与安全 | `web.fetch` 走授权 broker；容器网络默认关闭，细粒度联网授权未实现 |
 | FR-10 | 多用户 | 账号、tier、额度、普通用户保底并发 |
 | FR-11 | 恢复与归档 | 崩溃后恢复；session 归档；事件压缩 |
 | FR-12 | 可观测性 | 事件流、预算、agent 状态、工具调用可查 |
@@ -39,16 +41,17 @@
 | NFR-2 | 跨平台 | Windows / Linux / macOS 可运行（Docker 提供隔离） |
 | NFR-3 | 可扩展 | 新增工具 / role / 模型无需改核心循环 |
 | NFR-4 | 隔离 | 跨用户数据不可见；容器不持久；只挂载指定 workspace |
-| NFR-5 | 成本可控 | session 级 token 预算硬中断；每 agent max turns |
+| NFR-5 | 成本可控 | session 级 token 预算 + task 级预算（默认 90k）；每 agent max turns |
 | NFR-6 | 可测试 | 核心逻辑可脱离 Docker 与真实 LLM 单测 |
 
 ## 5. 技术约束
 
-- Python 3.11+，asyncio。
+- Python 3.11+（实际开发环境 3.12），asyncio。
+- **uv** 管理依赖与虚拟环境（`uv.lock` 已提交）。
 - SQLite（WAL + `synchronous=FULL`）。
-- Docker（CLI 调用）。
-- OpenAI 兼容的 LLM API（流式 + tool calling）。
-- 前端：Textual（TUI）+ Web（浏览器）。
+- Docker（CLI 调用，已实测）。
+- OpenAI 兼容的 LLM API（流式 + tool calling）；当前使用 DeepSeek `deepseek-flash`。
+- 前端：Textual（TUI）；WebSocket 服务已实现，Web 前端未实现。
 
 ## 6. 范围之外（首版）
 

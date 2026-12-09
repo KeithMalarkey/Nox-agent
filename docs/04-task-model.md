@@ -1,5 +1,16 @@
 # 任务模型与状态机
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)；实际任务预算、id 前缀等差异见后者。
+
+## 0. 实现偏差（以代码为准）
+
+- 节点 id 在持久化前加 graph 前缀：`<graph_id>:<node_id>`，避免不同 session 的主键冲突。
+- 每个任务有独立 token 预算：`[budget].task_tokens`（默认 90,000）。
+- replan 只接受 decomposer 返回的**单叶子**计划；失败原因含 `budget` 时不 replan。
+- `Check` 在 spec 阶段校验必填字段与 workspace 相对路径。
+- 崩溃恢复把中间态任务标记 `interrupted`；`[recovery].resume_on_start` 可自动重跑。
+- 全局调度是槽位限流 + 普通用户保留位，不是抢占式优先级。
+
 > 状态：v0.2（已确认主体，调度细节待确认）｜ 更新：2026-12-08
 
 ## 1. 层级结构
@@ -191,9 +202,10 @@ executing --规格不可行--> spec_writing
 | 重排 | `task.table_updated` |
 | 失败 / 完成 / 取消 | `task.failed` / `task.completed` / `task.cancelled` |
 
-## 10. 待确认
+## 10. 实现结论
 
-1. 优先级公式是否按上面的四元组？还是你原本有别的权重（如用户显式 priority 为主）？
-2. `max_concurrent` 默认值，以及每 role 默认 agent 数。
-3. 递归拆解的默认深度上限（我建议 3）。
-4. 资源阈值（CPU/内存）是硬阈值还是仅参考？当前沙箱"不限资源"，但宿主仍需保护。
+1. 优先级：`pinned → tier → 显式 priority → 关键路径 → 老化`，实现见 `runtime/scheduler.py`。
+2. 默认 `max_concurrent = 4`，`reserved_normal = 1`（`[scheduler]`）。
+3. 递归拆解深度默认 3；当前 decomposer prompt 要求只返回 leaf。
+4. 资源阈值仅保留为调度参考，尚未强制 CPU/内存限制。
+5. 任务级预算默认 90k；session 预算默认 500k。

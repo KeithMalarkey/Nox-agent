@@ -1,5 +1,7 @@
 # 工具系统设计
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
 > 状态：v1.0（已确认）｜ 更新：2026-12-08
 
 ## 1. 目标
@@ -26,7 +28,7 @@ class ToolSpec:
 
 ```
 LLM 返回 tool_calls
-  → 参数校验（JSON Schema / pydantic）
+  → 参数校验（JSON Schema 子集，手写校验）
   → 权限判定（allow / ask / deny）
   → 在容器内执行
   → 输出裁剪
@@ -51,6 +53,7 @@ LLM 返回 tool_calls
 
 - 工具名全局唯一，MCP 工具加前缀避免冲突。
 - 按 **toolset** 授予不同 role，而不是所有 agent 拿全量工具。
+- **provider 工具名规范化**：DeepSeek/OpenAI 要求 `^[a-zA-Z0-9_-]+$`，发送前把 `fs.read` 映射为 `fs_read`，收到 tool_call 后再映射回内部名。
 
 ## 5. 按 role 的工具集
 
@@ -60,6 +63,8 @@ LLM 返回 tool_calls
 | executor | `fs.read` `fs.write` `fs.edit` `shell` `web.fetch` | 唯一可写；联网需授权 |
 | verifier | `assert.run` `fs.read` | 执行 checks，只读文件 |
 | supervisor | `task.*` `agent.message` `ask_user` | 编排与状态观测，不直接改代码 |
+
+实际 toolset 以 `src/nox/tools/builtin/__init__.py` 的 `ROLE_TOOLS` 为准：specs 额外有 `submit_spec`，verifier 有 `submit_verdict`；`ask_user` 需要运行时注入回调，CLI 默认不可用；`judge` 检查暂未配置 judge 模型。
 
 ## 6. 执行管线（宿主 / 容器分工）
 

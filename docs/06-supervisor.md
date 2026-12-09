@@ -1,5 +1,14 @@
 # Supervisor 逻辑
 
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
+## 0. 实现偏差（以代码为准）
+
+- decomposer prompt 要求只返回 leaf（当前不递归展开 composite）。
+- monitor 阈值与 hook 已实现；orchestrator 对同一 agent steering 超过 2 次后直接 `abort()`。
+- replan 只接受单叶子计划；失败原因含 `budget` 时不 replan。
+- 全局并发由 `GlobalScheduler` 控制（`max_concurrent` + `reserved_normal`），不是严格的抢占式优先级。
+
 > 状态：v0.1（提案）｜ 更新：2026-12-08
 > 前提：decomposer 是 LLM agent；monitor 与 orchestrator 不调用 LLM（见 05 §9）。
 
