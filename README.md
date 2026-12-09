@@ -142,10 +142,19 @@ src/nox/
 
 ## 实测记录
 
-- DeepSeek `deepseek-flash` + Docker `python:3.12-slim`，单任务 spec / executor / verifier 闭环通过：12,697 tokens，`hello.py` 落盘并验收成功。
+- **单任务闭环**：DeepSeek `deepseek-flash` + Docker `python:3.12-slim`，spec / executor / verifier 通过，12,697 tokens。
+- **多任务 DAG**：todo CLI（实现 + 单测 + README），3 个任务全部 `done`，165,380 tokens；workspace 内 `python -m unittest -v` 16 个测试通过。
 - Docker 容器内 `python hello.py`、workspace volume 挂载、断网均正常。
 - DeepSeek 工具名兼容处理：`fs.read` → `fs_read` 发送，响应映射回内部名。
-- 测试：63 passed；`ruff` 全绿。
+- 测试：67 passed；`ruff` 全绿。
+
+调优过程中修掉的问题：
+
+- spec 提交缺少 `check.id` / 缺少 `cmd` 时直接在 spec 阶段拒绝，避免 verifier 才发现。
+- 任务级 token 预算（默认 90k），防止单个 executor 循环吃光 session 预算。
+- verifier 判定为“spec 缺陷”时直接回 spec，不再浪费 executor 重试。
+- 节点 id 加 graph 前缀，避免不同 session 的 `readme`、`tests` 互相覆盖。
+- 对文档类任务限制 checks 数量，并禁止 `judge`（未配置 judge 模型）。
 
 ## 测试
 

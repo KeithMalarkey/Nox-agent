@@ -5,9 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import PurePosixPath
 from typing import Any
 
 from .events import new_id, now_ms
+
+
+def _is_workspace_relative(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    if normalized.startswith("/"):
+        return False
+    if len(normalized) >= 2 and normalized[1] == ":":
+        return False
+    return ".." not in PurePosixPath(normalized).parts
 
 
 class SessionStatus(str, Enum):
@@ -90,7 +100,7 @@ class Check:
         kind = CheckKind(data["kind"])
         if "id" not in data:
             raise ValueError("check.id is required")
-        return cls(
+        check = cls(
             id=data["id"],
             kind=kind,
             cmd=data.get("cmd"),
@@ -99,6 +109,37 @@ class Check:
             expect=data.get("expect") or {},
             prompt=data.get("prompt"),
         )
+        check.validate()
+        return check
+
+    def validate(self) -> None:
+        prefix = f"check {self.id}"
+        if self.kind is CheckKind.SHELL:
+            if not self.cmd or not self.cmd.strip():
+                raise ValueError(f"{prefix}: shell requires a non-empty cmd")
+        elif self.kind is CheckKind.FILE_EXISTS:
+            if not self.path:
+                raise ValueError(f"{prefix}: file_exists requires path")
+        elif self.kind in {CheckKind.FILE_CONTAINS, CheckKind.REGEX}:
+            if not self.path:
+                raise ValueError(f"{prefix}: {self.kind.value} requires path")
+            if not self.pattern:
+                raise ValueError(f"{prefix}: {self.kind.value} requires pattern")
+        elif self.kind is CheckKind.JSON_SCHEMA:
+            if not self.path:
+                raise ValueError(f"{prefix}: json_schema requires path")
+            if not isinstance(self.expect.get("schema"), dict):
+                raise ValueError(f"{prefix}: json_schema requires expect.schema")
+        elif (
+            self.kind is CheckKind.JUDGE
+            and not self.prompt
+            and not self.expect.get("prompt")
+        ):
+            raise ValueError(f"{prefix}: judge requires prompt")
+        if self.path and not _is_workspace_relative(self.path):
+            raise ValueError(
+                f"{prefix}: path must be workspace-relative, got {self.path!r}"
+            )
 
 
 @dataclass(slots=True)
@@ -256,6 +297,25 @@ class TaskGraph:
             "nodes": [n.to_dict() for n in self.nodes.values()],
             "edges": self.edges,
         }
+
+    def prefix_node_ids(self, separator: str = ":") -> None:
+        """Make node ids globally unique by prefixing them with the graph id.
+
+        Task ids are only unique inside a plan; the database uses a global primary
+        key for tasks, so two plans that both contain "readme" would collide.
+        """
+        mapping = {old: f"{self.id}{separator}{old}" for old in self.nodes}
+        new_nodes: dict[str, TaskNode] = {}
+        for old_id, node in self.nodes.items():
+            node.id = mapping[old_id]
+            node.graph_id = self.id
+            new_nodes[node.id] = node
+        self.nodes = new_nodes
+        self.edges = {
+            mapping[node_id]: [mapping[dep] for dep in deps]
+            for node_id, deps in self.edges.items()
+        }
+        self.root = mapping.get(self.root, self.root)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], max_depth: int = 3) -> TaskGraph:

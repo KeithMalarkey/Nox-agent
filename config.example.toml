@@ -28,6 +28,7 @@ max_tool_output_chars = 4000
 
 [budget]
 default_session_tokens = 500000
+task_tokens = 90000
 
 [sandbox]
 # local: 仅开发用，无隔离；docker: 生产用

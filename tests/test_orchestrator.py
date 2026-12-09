@@ -90,7 +90,7 @@ async def test_escalate_on_budget():
     await orchestrator.close()
 
 
-async def test_steer_budget_is_capped():
+async def test_steer_budget_aborts_agent():
     agent = FakeAgent()
     deps, events, bus = make_deps(agent)
     orchestrator = Orchestrator(deps, max_steers_per_agent=1)
@@ -106,5 +106,6 @@ async def test_steer_budget_is_capped():
     await asyncio.sleep(0.01)
 
     assert len(agent.steers) == 1
-    assert any(event.type == "orchestrator.escalated" for event in events)
+    assert agent.aborted
+    assert any(event.type == "orchestrator.cancelled" for event in events)
     await orchestrator.close()

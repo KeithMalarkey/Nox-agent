@@ -530,6 +530,7 @@ class AgentServer:
             max_spec_retries=2,
             max_depth=self.config.max_depth(),
             default_image=self.config.sandbox.default_image,
+            task_token_budget=self.config.budget.task_tokens,
         )
 
 

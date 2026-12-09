@@ -35,6 +35,7 @@ async def submit_verdict(args: dict, ctx: ToolContext) -> ToolResult:
 async def submit_plan(args: dict, ctx: ToolContext) -> ToolResult:
     try:
         graph = TaskGraph.from_dict(args, max_depth=int(ctx.extra.get("max_depth", 3)))
+        graph.prefix_node_ids()
     except (KeyError, ValueError) as exc:
         return ToolResult(ok=False, error=f"invalid plan: {exc}")
     ctx.extra["plan"] = graph

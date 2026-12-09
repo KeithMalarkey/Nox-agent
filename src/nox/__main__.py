@@ -314,6 +314,7 @@ async def _run(
         max_spec_retries=2,
         max_depth=config.max_depth(),
         default_image=config.sandbox.default_image,
+        task_token_budget=config.budget.task_tokens,
     )
     from .runtime.global_scheduler import GlobalScheduler
 

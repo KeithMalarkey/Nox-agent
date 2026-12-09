@@ -50,7 +50,12 @@ class Orchestrator:
             if agent is None:
                 return
             if self._steers[event.agent_id] >= self.max_steers_per_agent:
-                await self._escalate(event, f"steer budget exhausted for {hook}")
+                agent.abort()
+                await self._emit(
+                    event,
+                    "orchestrator.cancelled",
+                    {"hook": hook, "reason": "steer budget exhausted"},
+                )
                 return
             self._steers[event.agent_id] += 1
             agent.steer(STEER_MESSAGES[hook])

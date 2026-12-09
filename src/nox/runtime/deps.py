@@ -31,5 +31,6 @@ class RuntimeDeps:
     max_spec_retries: int = 2
     max_depth: int = 3
     default_image: str = "python:3.12-slim"
+    task_token_budget: int = 90_000
     judge: Callable[[str, dict[str, Any]], Any] | None = None
     active_agents: dict[str, Any] = field(default_factory=dict)

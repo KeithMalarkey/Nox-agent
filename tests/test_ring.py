@@ -82,6 +82,15 @@ def happy_fakes() -> dict[str, FakeLLM]:
     }
 
 
+def test_verdict_spec_defect_detection():
+    assert RingRunner._verdict_indicates_spec_defect(
+        {"checks": [{"id": "x", "ok": False, "detail": "Malformed check: missing cmd"}]}
+    )
+    assert not RingRunner._verdict_indicates_spec_defect(
+        {"checks": [{"id": "x", "ok": False, "detail": "assertion failed: expected 1"}]}
+    )
+
+
 async def test_happy_path(tmp_path: Path):
     events: list[Event] = []
     deps = make_deps(happy_fakes(), events)

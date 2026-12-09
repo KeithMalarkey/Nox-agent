@@ -26,6 +26,7 @@ async def run_role_agent(
     sandbox: Sandbox | None = None,
     extra: dict[str, Any] | None = None,
     agent_id: str | None = None,
+    budget_remaining: int | None = None,
 ) -> tuple[AgentResult, ToolContext]:
     agent_id = agent_id or new_id(f"agent_{role}")
     task_id = task.id if task else None
@@ -86,6 +87,8 @@ async def run_role_agent(
     )
 
     remaining = max(0, session.budget_total - session.budget_used)
+    if budget_remaining is not None:
+        remaining = min(remaining, max(0, budget_remaining))
     deps.active_agents[agent_id] = agent
     try:
         result = await agent.run(prompt, ctx, budget_remaining=remaining)

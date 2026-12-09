@@ -63,6 +63,7 @@ class SandboxConfig:
 @dataclass(slots=True)
 class BudgetConfig:
     default_session_tokens: int = 500_000
+    task_tokens: int = 90_000
 
 
 @dataclass(slots=True)

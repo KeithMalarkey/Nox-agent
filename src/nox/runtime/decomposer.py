@@ -37,8 +37,10 @@ class Decomposer:
         prompt = (
             "Decompose the following goal into a task graph.\n\n"
             f"Goal:\n{goal}\n\n"
-            f"Workspace: {self.workspace}\n"
+            f"Workspace (host): {self.workspace}\n"
+            f"Container workspace: /workspace\n"
             f"Maximum depth: {self.deps.max_depth}\n"
+            "Refer to files with workspace-relative paths only.\n"
             "Call submit_plan with nodes and dependencies."
         )
         if feedback:

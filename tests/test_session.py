@@ -109,7 +109,9 @@ async def test_session_runs_dag_in_dependency_order(tmp_path: Path):
     assert (workspace / "b.txt").exists()
 
     table = await repo.load_task_table(session.id)
-    assert table.graphs[0].edges["b"] == ["a"]
+    graph = table.graphs[0]
+    ids_by_title = {node.title: node.id for node in graph.nodes.values()}
+    assert graph.edges[ids_by_title["B"]] == [ids_by_title["A"]]
 
     types = [event.type for event in events]
     assert types.count("task.completed") == 2

@@ -43,6 +43,7 @@ class RingRunner:
         self.spec: Spec | None = None
         self.verdict: dict[str, Any] | None = None
         self.failure_note = ""
+        self.spec_defect = False
 
     async def run(self, goal: str | None = None) -> RingResult:
         goal = goal or self.task.goal or self.task.title
@@ -60,10 +61,11 @@ class RingRunner:
         while spec_attempts <= self.deps.max_spec_retries:
             spec_attempts += 1
             self.attempts["spec"] = spec_attempts
+            self.spec_defect = False
             await self._set_status(TaskStatus.SPEC_WRITING)
             spec = await self._obtain_spec(goal)
             if spec is None:
-                if self._budget_exhausted():
+                if self._budget_exhausted() or self._task_budget_exhausted():
                     return await self._fail("budget exhausted")
                 if spec_attempts <= self.deps.max_spec_retries:
                     await self._emit(
@@ -89,7 +91,7 @@ class RingRunner:
                 await self._emit("task.completed", tokens=self.tokens)
                 return self._result(True, TaskStatus.PASSED)
 
-            if self._budget_exhausted():
+            if self._budget_exhausted() or self._task_budget_exhausted():
                 return await self._fail("budget exhausted")
             if spec_attempts <= self.deps.max_spec_retries:
                 self.failure_note = "verification still failed after executor retries; revise the spec"
@@ -108,11 +110,16 @@ class RingRunner:
         prompt = (
             f"Task: {self.task.title}\n"
             f"Goal: {goal}\n"
-            f"Workspace: {self.workspace}\n"
+            f"Workspace (host): {self.workspace}\n"
+            f"Container workspace: /workspace\n"
             f"Depth: {self.task.depth}\n"
+            "Use workspace-relative paths only; never put host absolute paths in requirements or checks.\n"
         )
         if self.failure_note:
             prompt += f"\nFeedback from the previous attempt:\n{self.failure_note}\n"
+        if self._remaining_budget() <= 0:
+            self.failure_note = "task budget exhausted"
+            return None
         result, ctx = await run_role_agent(
             self.deps,
             self.session,
@@ -120,10 +127,11 @@ class RingRunner:
             prompt,
             workspace=self.workspace,
             task=self.task,
+            budget_remaining=self._remaining_budget(),
         )
         self.tokens += result.usage.total
         if result.stop_reason == "budget":
-            self.failure_note = "budget exhausted while writing the spec"
+            self.failure_note = "task budget exhausted while writing the spec"
             return None
         spec = ctx.extra.get("spec")
         if spec is None:
@@ -143,6 +151,9 @@ class RingRunner:
             for exec_attempt in range(1, self.deps.max_executor_retries + 2):
                 self.attempts["executor"] = exec_attempt
                 await self._set_status(TaskStatus.EXECUTING)
+                if self._remaining_budget() <= 0:
+                    self.failure_note = "task budget exhausted"
+                    return False
                 exec_result, _ = await run_role_agent(
                     self.deps,
                     self.session,
@@ -151,10 +162,18 @@ class RingRunner:
                     workspace=self.workspace,
                     task=self.task,
                     sandbox=sandbox,
+                    budget_remaining=self._remaining_budget(),
                 )
                 self.tokens += exec_result.usage.total
-                if self._budget_exhausted() or exec_result.stop_reason == "budget":
+                if (
+                    self._budget_exhausted()
+                    or self._task_budget_exhausted()
+                    or exec_result.stop_reason == "budget"
+                ):
                     self.failure_note = "budget exhausted during execution"
+                    return False
+                if exec_result.stop_reason == "aborted":
+                    self.failure_note = "executor was aborted"
                     return False
                 await self._persist()
                 await self._emit(
@@ -182,10 +201,15 @@ class RingRunner:
                     task=self.task,
                     sandbox=sandbox,
                     extra={"spec": self.spec.to_dict()},
+                    budget_remaining=self._remaining_budget(),
                 )
                 self.tokens += ver_result.usage.total
                 self.attempts["verifier"] = self.attempts.get("verifier", 0) + 1
-                if self._budget_exhausted() or ver_result.stop_reason == "budget":
+                if (
+                    self._budget_exhausted()
+                    or self._task_budget_exhausted()
+                    or ver_result.stop_reason == "budget"
+                ):
                     self.failure_note = "budget exhausted during verification"
                     return False
 
@@ -205,6 +229,10 @@ class RingRunner:
                 await self._emit("task.verified", verdict=verdict)
                 if verdict.get("passed"):
                     return True
+                if self._verdict_indicates_spec_defect(verdict):
+                    self.failure_note = self._format_verdict(verdict)
+                    self.spec_defect = True
+                    return False
 
                 self.failure_note = self._format_verdict(verdict)
                 await self._emit(
@@ -223,7 +251,8 @@ class RingRunner:
         checks = json.dumps([c.to_dict() for c in self.spec.checks], ensure_ascii=False, indent=2)
         prompt = (
             f"Task: {self.task.title}\n"
-            f"Workspace: {self.workspace}\n"
+            f"Workspace (host): {self.workspace}\n"
+            f"Container workspace: /workspace\n"
             f"Requirements:\n{self.spec.requirements}\n\n"
             f"The verifier will run these checks:\n{checks}\n"
         )
@@ -236,7 +265,8 @@ class RingRunner:
         checks = json.dumps([c.to_dict() for c in self.spec.checks], ensure_ascii=False, indent=2)
         return (
             f"Task: {self.task.title}\n"
-            f"Workspace: {self.workspace}\n"
+            f"Workspace (host): {self.workspace}\n"
+            f"Container workspace: /workspace\n"
             f"Checks:\n{checks}\n\n"
             f"Executor summary:\n{executor_summary[:2000]}\n\n"
             "Run assert.run with the checks, then submit_verdict with per-check results."
@@ -250,6 +280,14 @@ class RingRunner:
 
     def _budget_exhausted(self) -> bool:
         return self.session.budget_used >= self.session.budget_total
+
+    def _task_budget_exhausted(self) -> bool:
+        return self.tokens >= self.deps.task_token_budget
+
+    def _remaining_budget(self) -> int:
+        session_left = max(0, self.session.budget_total - self.session.budget_used)
+        task_left = max(0, self.deps.task_token_budget - self.tokens)
+        return min(session_left, task_left)
 
     async def _set_status(self, status: TaskStatus) -> None:
         self.task.status = status
@@ -287,6 +325,22 @@ class RingRunner:
             tokens=self.tokens,
             reason=reason,
         )
+
+    @staticmethod
+    def _verdict_indicates_spec_defect(verdict: dict[str, Any]) -> bool:
+        markers = (
+            "malformed check",
+            "missing cmd",
+            "unknown check kind",
+            "spec provides kind",
+            "spec defect",
+            "missing required",
+        )
+        for check in verdict.get("checks") or []:
+            detail = str(check.get("detail") or "").lower()
+            if any(marker in detail for marker in markers):
+                return True
+        return False
 
     @staticmethod
     def _format_verdict(verdict: dict[str, Any]) -> str:

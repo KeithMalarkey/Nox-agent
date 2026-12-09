@@ -18,6 +18,10 @@ specs = "deepseek-flash"
 executor = "deepseek-flash"
 verifier = "deepseek-flash"
 
+[budget]
+default_session_tokens = 500000
+task_tokens = 90000
+
 [sandbox]
 backend = "docker"
 default_image = "python:3.12-slim"
