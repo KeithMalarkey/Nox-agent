@@ -10,6 +10,10 @@ MAX_OUTPUT = 8000
 
 
 async def run_shell(args: dict, ctx: ToolContext) -> ToolResult:
+    if ctx.policy is not None:
+        allowed, reason = ctx.policy.check_shell(args["cmd"])
+        if not allowed:
+            return ToolResult(ok=False, error=reason)
     timeout = min(float(args.get("timeout", 120)), 600.0)
     result = await exec_command(ctx, args["cmd"], cwd=args.get("cwd"), timeout=timeout)
     stdout, out_cut = truncate(result.stdout, MAX_OUTPUT)

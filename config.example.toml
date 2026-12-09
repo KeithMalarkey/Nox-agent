@@ -31,10 +31,19 @@ default_session_tokens = 500000
 task_tokens = 90000
 
 [sandbox]
-# local: 仅开发用，无隔离；docker: 生产用
 backend = "local"
 default_image = "python:3.12-slim"
 network_default = false
+pids_limit = 512
+cap_drop = true
+no_new_privileges = true
+
+[guardrails]
+# 空 = 不限制（本地开发）；服务端建议设置专用目录
+workspace_root = ""
+allowed_images = ["python:3.12-slim"]
+max_ws_messages_per_sec = 20
+allow_private_urls = false
 
 [auth]
 required = false

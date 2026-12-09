@@ -13,6 +13,7 @@ from aiohttp import web
 
 from ..config import AppConfig
 from ..events import Event, EventBus, new_id, now_ms
+from ..guardrails.policy import PolicyEngine
 from ..llm.base import LLMClient
 from ..llm.openai import OpenAICompatibleClient
 from ..models import Session, SessionStatus, TaskStatus
@@ -63,6 +64,7 @@ class AgentServer:
         self.registry = registry or build_registry()
         self.llm_factory = llm_factory or (lambda role: OpenAICompatibleClient(config.llm))
         self._sandbox_override = sandbox_factory
+        self.policy = PolicyEngine(config.guardrails)
         self.sessions: dict[str, Session] = {}
         self.runs: dict[str, Run] = {}
         self.brokers: dict[str, list[BusPermissionBroker]] = {}
@@ -194,6 +196,9 @@ class AgentServer:
 
     async def _create_session(self, conn: ClientConnection, params: dict[str, Any]) -> Session:
         workspace = Path(params.get("workspace") or Path.cwd()).expanduser().resolve()
+        allowed, reason = self.policy.check_workspace(workspace)
+        if not allowed:
+            raise RpcError("FORBIDDEN", reason)
         workspace.mkdir(parents=True, exist_ok=True)
         user_id = conn.user_id or "local"
         tier = conn.tier or "normal"
@@ -206,22 +211,22 @@ class AgentServer:
             )
             user = await self.repo.ensure_user(user_id, tier, quota)
         used = await self.repo.user_usage(user_id)
-        remaining = max(0, int(user["quota_tokens"]) - used)
-        if remaining <= 0:
-            raise RpcError(
-                "QUOTA_EXCEEDED",
-                f"user {user_id} has used {used}/{user['quota_tokens']} tokens",
-            )
-        requested = int(params.get("budget") or remaining)
-        budget = min(requested, remaining)
+        requested = int(params.get("budget") or user["quota_tokens"])
         session = Session(
             id=new_id("ses"),
             user_id=user_id,
             workspace=str(workspace),
             tier=tier,
-            budget_total=budget,
+            budget_total=requested,
         )
-        await self.repo.upsert_session(session)
+        granted = await self.repo.create_session_with_quota(
+            session, int(user["quota_tokens"])
+        )
+        if granted is None:
+            raise RpcError(
+                "QUOTA_EXCEEDED",
+                f"user {user_id} has used/reserved {used}/{user['quota_tokens']} tokens",
+            )
         self.sessions[session.id] = session
         await self.bus.publish(
             Event(
@@ -232,7 +237,7 @@ class AgentServer:
                     "workspace": str(workspace),
                     "user_id": session.user_id,
                     "tier": tier,
-                    "budget_total": budget,
+                    "budget_total": granted,
                     "quota_used": used,
                 },
             )
@@ -248,7 +253,7 @@ class AgentServer:
     async def rpc_session_resume(
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
-        session = await self._require_session(str(params.get("session_id") or ""))
+        session = await self._require_session(str(params.get("session_id") or ""), conn)
         result: dict[str, Any] = {"session": session.to_dict()}
         if params.get("subscribe", True):
             result["subscription"] = await conn.subscribe(
@@ -262,7 +267,7 @@ class AgentServer:
     async def rpc_session_close(
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
-        session = await self._require_session(str(params.get("session_id") or ""))
+        session = await self._require_session(str(params.get("session_id") or ""), conn)
         await self._cancel_session_runs(session.id)
         for broker in self.brokers.pop(session.id, []):
             await broker.close()
@@ -290,12 +295,13 @@ class AgentServer:
         session_id = str(params.get("session_id") or "")
         if not session_id:
             raise RpcError("BAD_REQUEST", "session_id is required")
+        await self._require_session(session_id, conn)
         return await self._start_resume(session_id)
 
     async def rpc_session_archive(
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
-        session = await self._require_session(str(params.get("session_id") or ""))
+        session = await self._require_session(str(params.get("session_id") or ""), conn)
         if any(run.session_id == session.id for run in self.runs.values()):
             raise RpcError("CONFLICT", "cannot archive a session with running tasks")
         path = await archive_session(self.db, self.repo, session.id)
@@ -306,7 +312,7 @@ class AgentServer:
     async def rpc_session_compact(
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
-        session = await self._require_session(str(params.get("session_id") or ""))
+        session = await self._require_session(str(params.get("session_id") or ""), conn)
         changed = await compact_session(
             self.repo,
             session.id,
@@ -314,12 +320,22 @@ class AgentServer:
         )
         return {"compacted": changed}
 
-    async def _require_session(self, session_id: str) -> Session:
+    async def _require_session(
+        self, session_id: str, conn: ClientConnection | None = None
+    ) -> Session:
         session = self.sessions.get(session_id) or await self.repo.get_session(session_id)
         if session is None:
             raise RpcError("NOT_FOUND", f"unknown session: {session_id}")
+        if conn is not None and session.user_id != (conn.user_id or "local"):
+            raise RpcError("FORBIDDEN", "session belongs to another user")
         self.sessions[session_id] = session
         return session
+
+    async def _run_owned(self, run: Run, conn: ClientConnection) -> bool:
+        session = self.sessions.get(run.session_id) or await self.repo.get_session(run.session_id)
+        if session is not None:
+            self.sessions[run.session_id] = session
+        return session is not None and session.user_id == (conn.user_id or "local")
 
     async def _cancel_session_runs(self, session_id: str) -> int:
         cancelled = 0
@@ -341,7 +357,7 @@ class AgentServer:
             raise RpcError("BAD_REQUEST", "goal is required")
         session_id = str(params.get("session_id") or "")
         if session_id:
-            session = await self._require_session(session_id)
+            session = await self._require_session(session_id, conn)
         else:
             session = await self._create_session(conn, params)
 
@@ -387,11 +403,20 @@ class AgentServer:
     ) -> dict[str, Any]:
         run_id = str(params.get("run_id") or "")
         session_id = str(params.get("session_id") or "")
+        target_session = session_id
+        if not target_session and run_id:
+            run = self.runs.get(run_id)
+            if run is not None:
+                target_session = run.session_id
+        if target_session:
+            await self._require_session(target_session, conn)
         cancelled = 0
         for run in list(self.runs.values()):
             if run_id and run.run_id != run_id:
                 continue
             if session_id and run.session_id != session_id:
+                continue
+            if not await self._run_owned(run, conn):
                 continue
             for agent in list(run.deps.active_agents.values()):
                 agent.abort()
@@ -405,6 +430,7 @@ class AgentServer:
         session_id = str(params.get("session_id") or "")
         if not session_id:
             raise RpcError("BAD_REQUEST", "session_id is required")
+        await self._require_session(session_id, conn)
         tasks = await self.repo.list_tasks(session_id)
         return [task.to_dict() for task in tasks]
 
@@ -415,6 +441,9 @@ class AgentServer:
         task = await self.repo.get_task(task_id)
         if task is None:
             raise RpcError("NOT_FOUND", f"unknown task: {task_id}")
+        owner_session = await self.repo.task_session_id(task_id)
+        if owner_session:
+            await self._require_session(owner_session, conn)
         artifacts = await self.repo.list_artifacts(task_id)
         return {"task": task.to_dict(), "artifacts": artifacts}
 
@@ -428,11 +457,19 @@ class AgentServer:
         agent_id = str(params.get("agent_id") or "")
         session_id = str(params.get("session_id") or "")
         run_id = str(params.get("run_id") or "")
+        if session_id:
+            await self._require_session(session_id, conn)
+        if run_id:
+            run = self.runs.get(run_id)
+            if run is not None:
+                await self._require_session(run.session_id, conn)
         steered = 0
         for run in self.runs.values():
             if run_id and run.run_id != run_id:
                 continue
             if session_id and run.session_id != session_id:
+                continue
+            if not await self._run_owned(run, conn):
                 continue
             if agent_id:
                 agent = run.deps.active_agents.get(agent_id)
@@ -469,6 +506,10 @@ class AgentServer:
     async def rpc_subscribe(
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
+        session_id = str(params.get("session_id") or "")
+        if not session_id:
+            raise RpcError("BAD_REQUEST", "session_id is required")
+        await self._require_session(session_id, conn)
         return await conn.subscribe(params)
 
     async def rpc_unsubscribe(
@@ -531,6 +572,7 @@ class AgentServer:
             max_depth=self.config.max_depth(),
             default_image=self.config.sandbox.default_image,
             task_token_budget=self.config.budget.task_tokens,
+            policy=self.policy,
         )
 
 

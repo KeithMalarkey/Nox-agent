@@ -16,7 +16,7 @@
 | 数据模型 | dataclass | 工具参数用 JSON Schema 子集手写校验；**不再使用 pydantic** |
 | TUI | Textual | 单文件实现 |
 | 沙箱 | Docker CLI（subprocess） | 每 task 一个容器；`local` 仅开发 |
-| 测试 / 质量 | pytest + pytest-asyncio + ruff | 66 passed；Docker 集成测试在引擎不可用时 skip |
+| 测试 / 质量 | pytest + pytest-asyncio + ruff | 78 passed（Docker 引擎不可用时 1 个 Docker 测试 skip） |
 
 ## 2. 实际目录结构
 
@@ -32,6 +32,8 @@ agent/
 │   ├── config.py              # TOML + env + api_key_file
 │   ├── models.py              # Session / TaskNode / TaskGraph / Spec / Check / Artifact
 │   ├── events.py              # Event 信封 + 进程内 EventBus
+│   ├── guardrails/
+│   │   └── policy.py          # workspace / image / protected path / shell / URL 策略
 │   ├── storage/
 │   │   ├── schema.sql         # 表结构
 │   │   ├── db.py              # 连接、WAL、迁移
@@ -162,6 +164,15 @@ task_tokens = 90000
 backend = "docker"
 default_image = "python:3.12-slim"
 network_default = false
+pids_limit = 512
+cap_drop = true
+no_new_privileges = true
+
+[guardrails]
+workspace_root = ""
+allowed_images = ["python:3.12-slim"]
+max_ws_messages_per_sec = 20
+allow_private_urls = false
 
 [auth]
 required = false
@@ -200,7 +211,7 @@ error_streak_count = 3
 | 崩溃恢复 | 子进程提交事件后 kill，再打开 DB 校验事件与 `interrupted` 状态 |
 | 真实 LLM | DeepSeek `deepseek-flash` + Docker 实测（单任务 / 3 任务 todo CLI） |
 
-当前结果：**66 passed**，1 个 Docker 集成测试在引擎不可用时 skip；`ruff check` 全绿。
+当前结果：**78 passed**（Docker 引擎不可用时 1 个 Docker 测试 skip）；`ruff check` 全绿。
 
 ## 7. 里程碑
 
@@ -217,8 +228,9 @@ error_streak_count = 3
 ## 8. 已知限制
 
 - TUI 只做构造验证，没有交互式端到端测试。
-- 容器默认断网；`pip install` / 联网命令尚未接入细粒度授权。
+- 容器默认断网；`web.fetch` 有授权，但容器内联网需要 spec 声明 `network=true` 并由用户批准。
 - `judge` 检查在运行时没有配置 judge 模型，spec prompt 已禁止使用。
 - Docker 只在 Windows + WSL2（Docker Desktop）验证。
 - 全局调度是槽位限流 + 普通用户保底，不是抢占式优先级。
 - `local` 沙箱无隔离，只能用于开发。
+- guardrails 已覆盖 workspace/镜像/路径/URL/容器加固，但 secret 脱敏、提示注入、非 root 容器、资源配额仍在 P1/P2（见 13）。

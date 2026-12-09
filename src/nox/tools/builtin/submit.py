@@ -57,6 +57,7 @@ def register(registry: ToolRegistry) -> None:
                     "requirements": {"type": "string"},
                     "checks": {"type": "array", "items": {"type": "object"}},
                     "image": {"type": "string"},
+                    "network": {"type": "boolean"},
                     "expects_writes": {"type": "boolean"},
                 },
                 "required": ["requirements", "checks"],

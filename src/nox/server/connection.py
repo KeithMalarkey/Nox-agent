@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,9 @@ class ClientConnection:
         self.user_id: str | None = None
         self.tier: str = "normal"
         self.subscriptions: dict[str, _SubscriptionState] = {}
+        self._rl_window = time.monotonic()
+        self._rl_count = 0
+        self._rl_limit = server.config.guardrails.max_ws_messages_per_sec
 
     async def run(self) -> None:
         try:
@@ -50,6 +54,16 @@ class ClientConnection:
             await self.close()
 
     async def _handle_text(self, text: str) -> None:
+        now = time.monotonic()
+        if now - self._rl_window >= 1.0:
+            self._rl_window = now
+            self._rl_count = 0
+        self._rl_count += 1
+        if self._rl_count > self._rl_limit:
+            await self.send(
+                error_response(None, "RATE_LIMITED", "too many messages per second")
+            )
+            return
         request_id: Any = None
         try:
             data = json.loads(text)

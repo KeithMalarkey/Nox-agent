@@ -196,38 +196,76 @@ class Repo:
     async def upsert_session(self, session: Session) -> None:
         async with self._lock:
             conn = self.db.get()
-            await conn.execute(
-                """
-                INSERT INTO sessions
-                  (id, user_id, workspace, tier, status, budget_total, budget_used,
-                   archived, archive_path, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                  user_id = excluded.user_id,
-                  workspace = excluded.workspace,
-                  tier = excluded.tier,
-                  status = excluded.status,
-                  budget_total = excluded.budget_total,
-                  budget_used = excluded.budget_used,
-                  archived = excluded.archived,
-                  archive_path = excluded.archive_path,
-                  updated_at = excluded.updated_at
-                """,
-                (
-                    session.id,
-                    session.user_id,
-                    session.workspace,
-                    session.tier,
-                    session.status.value,
-                    session.budget_total,
-                    session.budget_used,
-                    int(session.archived),
-                    session.archive_path,
-                    session.created_at,
-                    session.updated_at,
-                ),
-            )
+            await self._upsert_session(conn, session)
             await conn.commit()
+
+    async def _upsert_session(self, conn, session: Session) -> None:
+        await conn.execute(
+            """
+            INSERT INTO sessions
+              (id, user_id, workspace, tier, status, budget_total, budget_used,
+               archived, archive_path, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              user_id = excluded.user_id,
+              workspace = excluded.workspace,
+              tier = excluded.tier,
+              status = excluded.status,
+              budget_total = excluded.budget_total,
+              budget_used = excluded.budget_used,
+              archived = excluded.archived,
+              archive_path = excluded.archive_path,
+              updated_at = excluded.updated_at
+            """,
+            (
+                session.id,
+                session.user_id,
+                session.workspace,
+                session.tier,
+                session.status.value,
+                session.budget_total,
+                session.budget_used,
+                int(session.archived),
+                session.archive_path,
+                session.created_at,
+                session.updated_at,
+            ),
+        )
+
+    async def create_session_with_quota(
+        self, session: Session, quota_tokens: int
+    ) -> int | None:
+        """Atomically reserve budget for a new session.
+
+        Running sessions reserve their full budget_total; closed sessions only
+        count budget_used. Returns the granted budget, or None if quota is full.
+        """
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await conn.execute(
+                    """
+                    SELECT COALESCE(SUM(
+                        budget_used + CASE WHEN status = 'running' THEN budget_total ELSE 0 END
+                    ), 0) AS reserved
+                    FROM sessions WHERE user_id = ?
+                    """,
+                    (session.user_id,),
+                )
+                row = await cur.fetchone()
+                reserved = int(row["reserved"]) if row else 0
+                remaining = quota_tokens - reserved
+                if remaining <= 0:
+                    await conn.rollback()
+                    return None
+                session.budget_total = min(session.budget_total, remaining)
+                await self._upsert_session(conn, session)
+                await conn.commit()
+                return session.budget_total
+            except Exception:
+                await conn.rollback()
+                raise
 
     async def get_session(self, session_id: str) -> Session | None:
         conn = self.db.get()
@@ -344,6 +382,12 @@ class Repo:
         cur = await conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
         row = await cur.fetchone()
         return self._row_to_task(row) if row else None
+
+    async def task_session_id(self, task_id: str) -> str | None:
+        conn = self.db.get()
+        cur = await conn.execute("SELECT session_id FROM tasks WHERE id = ?", (task_id,))
+        row = await cur.fetchone()
+        return row["session_id"] if row else None
 
     async def list_tasks(self, session_id: str) -> list[TaskNode]:
         conn = self.db.get()

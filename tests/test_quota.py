@@ -3,7 +3,7 @@ from pathlib import Path
 from aiohttp.test_utils import TestClient, TestServer
 
 from nox.config import AppConfig, AuthConfig
-from nox.models import Session
+from nox.models import Session, SessionStatus
 from nox.server.app import AgentServer, create_app
 
 
@@ -47,6 +47,31 @@ async def test_login_reports_tier_and_quota(tmp_path: Path):
         await server.close()
 
 
+async def test_running_sessions_reserve_quota(tmp_path: Path):
+    server, client = await start(tmp_path)
+    ws = await client.ws_connect("/ws")
+    try:
+        await rpc(ws, 1, "auth.login", {"token": "t"})
+        first = await rpc(
+            ws, 2, "session.create", {"workspace": str(tmp_path / "a"), "budget": 80}
+        )
+        assert first["ok"] and first["result"]["budget_total"] == 80
+
+        second = await rpc(
+            ws, 3, "session.create", {"workspace": str(tmp_path / "b"), "budget": 80}
+        )
+        assert second["ok"] and second["result"]["budget_total"] == 20
+
+        denied = await rpc(
+            ws, 4, "session.create", {"workspace": str(tmp_path / "c")}
+        )
+        assert not denied["ok"] and denied["error"]["code"] == "QUOTA_EXCEEDED"
+    finally:
+        await ws.close()
+        await client.close()
+        await server.close()
+
+
 async def test_session_budget_is_capped_by_remaining_quota(tmp_path: Path):
     server, client = await start(tmp_path)
     ws = await client.ws_connect("/ws")
@@ -57,6 +82,7 @@ async def test_session_budget_is_capped_by_remaining_quota(tmp_path: Path):
                 id="old",
                 user_id="alice",
                 workspace=str(tmp_path),
+                status=SessionStatus.CLOSED,
                 budget_total=100,
                 budget_used=60,
             )

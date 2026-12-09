@@ -17,6 +17,10 @@ async def web_fetch(args: dict, ctx: ToolContext) -> ToolResult:
     url = args["url"]
     if not url.startswith(("http://", "https://")):
         return ToolResult(ok=False, error="url must start with http:// or https://")
+    if ctx.policy is not None:
+        allowed, reason = ctx.policy.check_url(url)
+        if not allowed:
+            return ToolResult(ok=False, error=reason)
     allowed = await ctx.permissions.request("network", {"url": url}, timeout=60)
     if not allowed:
         return ToolResult(ok=False, error="network access denied by user")

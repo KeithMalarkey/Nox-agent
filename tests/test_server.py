@@ -170,6 +170,68 @@ async def test_subscribe_replays_old_events(tmp_path: Path):
         await server.close()
 
 
+async def test_session_ownership_is_enforced(tmp_path: Path):
+    config = AppConfig(data_dir=tmp_path / "data")
+    config.auth = AuthConfig(
+        required=True,
+        tokens={"ta": "alice", "tb": "bob"},
+    )
+    server = AgentServer(config)
+    await server.start()
+    client = TestClient(TestServer(create_app(server)))
+    await client.start_server()
+    ws_a = await client.ws_connect("/ws")
+    ws_b = await client.ws_connect("/ws")
+    try:
+        assert (await rpc(ws_a, 1, "auth.login", {"token": "ta"}))["ok"]
+        assert (await rpc(ws_b, 1, "auth.login", {"token": "tb"}))["ok"]
+        session = (
+            await rpc(ws_a, 2, "session.create", {"workspace": str(tmp_path / "ws")})
+        )["result"]
+
+        for request_id, method, params in [
+            (3, "session.resume", {"session_id": session["id"]}),
+            (4, "task.list", {"session_id": session["id"]}),
+            (5, "subscribe", {"session_id": session["id"]}),
+            (6, "session.close", {"session_id": session["id"]}),
+        ]:
+            denied = await rpc(ws_b, request_id, method, params)
+            assert not denied["ok"], method
+            assert denied["error"]["code"] == "FORBIDDEN", method
+    finally:
+        await ws_a.close()
+        await ws_b.close()
+        await client.close()
+        await server.close()
+
+
+async def test_workspace_root_is_enforced(tmp_path: Path):
+    root = tmp_path / "root"
+    root.mkdir()
+    config = AppConfig(data_dir=tmp_path / "data")
+    config.guardrails.workspace_root = str(root)
+    server = AgentServer(config)
+    await server.start()
+    client = TestClient(TestServer(create_app(server)))
+    await client.start_server()
+    ws = await client.ws_connect("/ws")
+    try:
+        await rpc(ws, 1, "auth.login", {"token": ""})
+        denied = await rpc(
+            ws, 2, "session.create", {"workspace": str(tmp_path / "outside")}
+        )
+        assert not denied["ok"] and denied["error"]["code"] == "FORBIDDEN"
+
+        allowed = await rpc(
+            ws, 3, "session.create", {"workspace": str(root / "inside")}
+        )
+        assert allowed["ok"]
+    finally:
+        await ws.close()
+        await client.close()
+        await server.close()
+
+
 async def test_permission_broker_approve_and_timeout(tmp_path: Path):
     db = Database(tmp_path / "perm.sqlite3")
     await db.connect()

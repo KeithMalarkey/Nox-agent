@@ -36,6 +36,8 @@ Rules:
   never use host absolute paths such as C:\\Users\\... in checks or requirements.
 - shell checks run from /workspace inside a Linux container. Use portable commands.
 - Prefer Python standard library. Do NOT require pip install or network access.
+- Set `network=true` only when the task genuinely needs network/package installs;
+  network is approved by the user at runtime.
 - Use image "python:3.12-slim" unless the task genuinely needs another toolchain.
 - Do not implement anything yourself.
 """

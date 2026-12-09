@@ -58,6 +58,57 @@ class SandboxConfig:
     backend: str = "local"  # local | docker
     default_image: str = "python:3.12-slim"
     network_default: bool = False
+    pids_limit: int = 512
+    cap_drop: bool = True
+    no_new_privileges: bool = True
+
+
+@dataclass(slots=True)
+class GuardrailsConfig:
+    # 空字符串 = 不限制（本地开发）；服务端建议设置为专用目录
+    workspace_root: str = ""
+    allowed_images: list[str] = field(default_factory=lambda: ["python:3.12-slim"])
+    protected_read: list[str] = field(
+        default_factory=lambda: [
+            ".env",
+            "**/.env",
+            "*.key",
+            "**/*.key",
+            "*.pem",
+            "**/*.pem",
+            ".ssh/**",
+            "**/.ssh/**",
+        ]
+    )
+    protected_write: list[str] = field(
+        default_factory=lambda: [
+            ".git/**",
+            "**/.git/**",
+            ".env",
+            "**/.env",
+            "*.key",
+            "**/*.key",
+            "*.pem",
+            "**/*.pem",
+            ".ssh/**",
+            "**/.ssh/**",
+        ]
+    )
+    deny_shell_patterns: list[str] = field(
+        default_factory=lambda: [
+            "rm -rf /",
+            "rm -rf /*",
+            "mkfs",
+            "dd if=",
+            "shutdown",
+            "reboot",
+            "poweroff",
+            ":(){",
+            "chmod -R 777 /",
+        ]
+    )
+    max_ws_messages_per_sec: int = 20
+    allow_private_urls: bool = False
 
 
 @dataclass(slots=True)
@@ -111,6 +162,7 @@ class AppConfig:
     auth: AuthConfig = field(default_factory=AuthConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
     recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
+    guardrails: GuardrailsConfig = field(default_factory=GuardrailsConfig)
     data_dir: Path = field(default_factory=lambda: Path("data"))
 
     def db_path(self) -> Path:

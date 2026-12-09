@@ -27,5 +27,11 @@ def create_sandbox(
         name = None
         if task_id:
             name = f"nox-{_safe(session_id or 'ses')}-{_safe(task_id)}"
-        return DockerSandbox(workspace, name=name)
+        return DockerSandbox(
+            workspace,
+            name=name,
+            pids_limit=config.pids_limit,
+            cap_drop=config.cap_drop,
+            no_new_privileges=config.no_new_privileges,
+        )
     return LocalSandbox(workspace)

@@ -342,7 +342,31 @@ erDiagram
 - `events` 是事实来源；`messages` 用于上下文恢复。
 - `archived/archive_path` 支持 session 归档。
 
-## 9. 关键路径速查
+## 9. Guardrails 执行点
+
+```mermaid
+flowchart LR
+    C["Client / TUI"] --> RPC["Server RPC"]
+    RPC --> P1["PolicyEngine<br/>session owner / workspace root"]
+    P1 --> S["SessionRunner"]
+    S --> P2["PolicyEngine<br/>image allowlist / network"]
+    S --> R["RingRunner"]
+    R --> T["Tools"]
+    T --> P3["PolicyEngine<br/>protected paths / shell / URL"]
+    T --> D["DockerSandbox<br/>cap-drop / no-new-privileges / pids / network"]
+    R --> B["EventBus"]
+    B --> DB[("SQLite")]
+    B --> M["Monitor / Orchestrator"]
+    M -->|"steer / abort"| R
+```
+
+关键点：
+
+- 入口先校验 session 归属与 workspace 根目录。
+- spec 阶段校验镜像白名单；`network=true` 时请求用户批准。
+- 工具层再做受保护路径、shell 命令、URL 检查；容器层做 capability / pids / 网络隔离。
+
+## 10. 关键路径速查
 
 | 想看什么 | 文件 |
 |---|---|

@@ -9,6 +9,7 @@ from typing import Any
 from ..agent.loop import AgentOptions
 from ..config import ModelsConfig
 from ..events import EventBus
+from ..guardrails.policy import PolicyEngine
 from ..llm.base import LLMClient
 from ..models import Spec, TaskNode
 from ..sandbox.base import Sandbox
@@ -33,4 +34,5 @@ class RuntimeDeps:
     default_image: str = "python:3.12-slim"
     task_token_budget: int = 90_000
     judge: Callable[[str, dict[str, Any]], Any] | None = None
+    policy: PolicyEngine | None = None
     active_agents: dict[str, Any] = field(default_factory=dict)

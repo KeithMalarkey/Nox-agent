@@ -13,7 +13,7 @@
 | CLI | `uv run nox ...`（`nox = "nox.__main__:main"`） |
 | 版本 | 0.1.0 |
 | 构建 | uv（`uv.lock` 已提交） |
-| 测试 | 66 passed，1 个 Docker 测试按需 skip（pytest） |
+| 测试 | 78 passed（Docker 引擎不可用时 1 个 Docker 测试 skip） |
 | 质量 | ruff 全绿 |
 | 默认模型 | DeepSeek `deepseek-flash` |
 | 默认沙箱 | Docker `python:3.12-slim` |
@@ -37,6 +37,7 @@
 | 工具名 / 模型适配 | — | `tools/registry.py`、`agent/messages.py` | ✅ |
 | 任务预算 / 死循环保护 | — | `runtime/ring.py`、`runtime/orchestrator.py` | ✅ |
 | 任务 id 全局唯一 | 04 | `models.TaskGraph.prefix_node_ids()` | ✅ |
+| Guardrails | 13 | `guardrails/policy.py` + server/tools/sandbox | ✅ P0 |
 
 ## 3. 与设计文档的主要偏差
 
@@ -91,6 +92,15 @@
 - `docs/01`–`docs/08` 是设计记录，保留当时的推理与取舍。
 - **`docs/09-engineering.md`** 描述实际目录、模块、配置与生命周期。
 - 本文档记录偏差；冲突时以 09 + 本文档为准。
+
+### 3.8 Guardrails（P0 已实现）
+
+- workspace root、session 归属、镜像白名单、受保护路径、shell denylist、SSRF 防护。
+- 容器：`--cap-drop ALL`、`no-new-privileges`、`--pids-limit`、`--init`、默认断网。
+- spec 可声明 `network=true`，runtime 通过 permission broker 请求用户批准。
+- 额度预留：`create_session_with_quota` 在事务内检查并预留运行中 session 的 `budget_total`。
+- WebSocket 消息限流；CI 工作流已加入。
+- 未完成：secret 脱敏、提示注入防护、非 root 容器、磁盘/内存配额、`output_ref`、`guardrail.decision` 审计事件、全局 kill switch。
 
 ## 4. 验证方式
 

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..agent.loop import AgentResult
 from ..events import Event, now_ms
-from ..models import Session, Spec, TaskNode, TaskStatus
+from ..models import Artifact, Session, Spec, TaskNode, TaskStatus
 from ..sandbox.base import Sandbox
 from ..sandbox.local import LocalSandbox
 from .agent_runner import run_role_agent
@@ -44,6 +46,7 @@ class RingRunner:
         self.verdict: dict[str, Any] | None = None
         self.failure_note = ""
         self.spec_defect = False
+        self.fatal = False
 
     async def run(self, goal: str | None = None) -> RingResult:
         goal = goal or self.task.goal or self.task.title
@@ -91,6 +94,8 @@ class RingRunner:
                 await self._emit("task.completed", tokens=self.tokens)
                 return self._result(True, TaskStatus.PASSED)
 
+            if self.fatal:
+                return await self._fail(self.failure_note or "fatal task error")
             if self._budget_exhausted() or self._task_budget_exhausted():
                 return await self._fail("budget exhausted")
             if spec_attempts <= self.deps.max_spec_retries:
@@ -140,13 +145,33 @@ class RingRunner:
 
     async def _execute_and_verify(self) -> bool:
         assert self.spec is not None
+        self.fatal = False
+        image = self.spec.image or self.deps.default_image
+        if self.deps.policy is not None:
+            allowed, reason = self.deps.policy.check_image(image)
+            if not allowed:
+                self.failure_note = reason
+                self.fatal = True
+                return False
+        network = False
+        if self.spec.network:
+            approved = await self.deps.permissions.request(
+                "network",
+                {"task": self.task.id, "image": image},
+                timeout=60,
+            )
+            if not approved:
+                self.failure_note = "network access denied"
+                self.fatal = True
+                return False
+            network = True
         sandbox = self._make_sandbox()
         try:
             await sandbox.start(
-                image=self.spec.image or self.deps.default_image,
+                image=image,
                 workspace=str(self.workspace),
                 task_id=self.task.id,
-                network=False,
+                network=network,
             )
             for exec_attempt in range(1, self.deps.max_executor_retries + 2):
                 self.attempts["executor"] = exec_attempt
@@ -228,6 +253,7 @@ class RingRunner:
                 await self._persist()
                 await self._emit("task.verified", verdict=verdict)
                 if verdict.get("passed"):
+                    await self._record_artifacts(exec_result)
                     return True
                 if self._verdict_indicates_spec_defect(verdict):
                     self.failure_note = self._format_verdict(verdict)
@@ -273,6 +299,46 @@ class RingRunner:
         )
 
     # ------------------------------------------------------------------ helpers
+    async def _record_artifacts(self, result: AgentResult) -> None:
+        if self.deps.repo is None:
+            return
+        root = self.workspace.resolve()
+        touched: dict[str, Path] = {}
+        for trace in result.tool_trace:
+            if trace.get("name") not in {"fs.write", "fs.edit"} or not trace.get("ok"):
+                continue
+            rel = str((trace.get("args") or {}).get("path") or "")
+            if not rel:
+                continue
+            target = (root / rel).resolve()
+            try:
+                target.relative_to(root)
+            except ValueError:
+                continue
+            if target.is_file():
+                touched[rel.replace("\\", "/")] = target
+        for rel, target in touched.items():
+            try:
+                data = target.read_bytes()
+            except OSError:
+                continue
+            artifact = Artifact(
+                path=rel,
+                sha256=hashlib.sha256(data).hexdigest(),
+                size=len(data),
+            )
+            await self.deps.repo.add_artifact(
+                artifact,
+                session_id=self.session.id,
+                task_id=self.task.id,
+            )
+            await self._emit(
+                "artifact.created",
+                path=rel,
+                sha256=artifact.sha256,
+                size=artifact.size,
+            )
+
     def _make_sandbox(self) -> Sandbox:
         if self.deps.sandbox_factory is not None:
             return self.deps.sandbox_factory(self.session.id, self.task, self.spec)

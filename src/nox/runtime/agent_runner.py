@@ -83,6 +83,7 @@ async def run_role_agent(
         permissions=deps.permissions,
         bus=deps.bus,
         repo=deps.repo,
+        policy=deps.policy,
         extra=merged_extra,
     )
 

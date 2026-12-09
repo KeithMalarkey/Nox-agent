@@ -33,6 +33,7 @@ class ToolContext:
     permissions: PermissionBroker = field(default_factory=AllowAllPermissions)
     bus: Any | None = None
     repo: Any | None = None
+    policy: Any | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 

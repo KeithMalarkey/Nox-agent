@@ -290,6 +290,13 @@ async def _run(
         return 2
 
     workspace = Path(workspace_arg).resolve()
+    from .guardrails.policy import PolicyEngine
+
+    policy = PolicyEngine(config.guardrails)
+    allowed, reason = policy.check_workspace(workspace)
+    if not allowed:
+        print(f"workspace rejected: {reason}")
+        return 2
     workspace.mkdir(parents=True, exist_ok=True)
 
     db = Database(config.db_path())
@@ -315,6 +322,7 @@ async def _run(
         max_depth=config.max_depth(),
         default_image=config.sandbox.default_image,
         task_token_budget=config.budget.task_tokens,
+        policy=policy,
     )
     from .runtime.global_scheduler import GlobalScheduler
 

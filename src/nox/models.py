@@ -147,6 +147,7 @@ class Spec:
     requirements: str
     checks: list[Check] = field(default_factory=list)
     image: str | None = None
+    network: bool = False
     expects_writes: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -154,6 +155,7 @@ class Spec:
             "requirements": self.requirements,
             "checks": [c.to_dict() for c in self.checks],
             "image": self.image,
+            "network": self.network,
             "expects_writes": self.expects_writes,
         }
 
@@ -172,6 +174,7 @@ class Spec:
             requirements=requirements,
             checks=checks,
             image=data.get("image"),
+            network=bool(data.get("network", False)),
             expects_writes=bool(data.get("expects_writes", True)),
         )
 

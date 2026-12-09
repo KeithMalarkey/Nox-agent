@@ -15,10 +15,21 @@ class SandboxUnavailable(RuntimeError):
 
 
 class DockerSandbox:
-    def __init__(self, workspace: str | Path, *, name: str | None = None) -> None:
+    def __init__(
+        self,
+        workspace: str | Path,
+        *,
+        name: str | None = None,
+        pids_limit: int = 512,
+        cap_drop: bool = True,
+        no_new_privileges: bool = True,
+    ) -> None:
         self.workspace = Path(workspace).resolve()
         self.name = name
         self.image: str | None = None
+        self.pids_limit = pids_limit
+        self.cap_drop = cap_drop
+        self.no_new_privileges = no_new_privileges
 
     @staticmethod
     def available() -> bool:
@@ -53,7 +64,14 @@ class DockerSandbox:
             f"{self.workspace}:/workspace",
             "-w",
             "/workspace",
+            "--init",
         ]
+        if self.cap_drop:
+            argv += ["--cap-drop", "ALL"]
+        if self.no_new_privileges:
+            argv += ["--security-opt", "no-new-privileges"]
+        if self.pids_limit:
+            argv += ["--pids-limit", str(self.pids_limit)]
         if not network:
             argv += ["--network", "none"]
         argv += [image, "sleep", "infinity"]

@@ -26,6 +26,8 @@
 - WebSocket 服务（认证 / 会话 / 提交 / 订阅回放 / steering / 授权）
 - 启动恢复、中断任务自动 resume、事件归档与压缩
 - 用户 tier / 额度、跨会话全局并发槽位
+- Guardrails：workspace 根目录、会话归属、镜像白名单、受保护路径、shell denylist、SSRF、WS 限流、容器加固
+- CI（GitHub Actions：uv sync + ruff + pytest）
 - DeepSeek tool calling、Docker 沙箱（文件挂载、断网、清理）
 
 ## 快速开始
@@ -137,7 +139,8 @@ src/nox/
 ## 已知限制
 
 - TUI 只做了构造与导入验证，没有做交互式端到端测试。
-- 沙箱默认断网；容器内 `pip install` 或联网命令暂时要手动调整网络策略（授权开关还没接到容器网络）。
+- 沙箱默认断网；spec 可声明 `network=true`，运行时通过 permission broker 请求批准。
+- guardrails 已覆盖 workspace / 会话归属 / 镜像白名单 / 受保护路径 / SSRF / 容器加固；secret 脱敏、提示注入、非 root 容器仍是 P1。
 - Docker 只在 Windows + WSL2（Docker Desktop）环境验证过。
 - 全局调度是“槽位限流 + VIP/普通保底”，不是严格抢占式优先级调度。
 
@@ -147,7 +150,7 @@ src/nox/
 - **多任务 DAG**：todo CLI（实现 + 单测 + README），3 个任务全部 `done`，165,380 tokens；workspace 内 `python -m unittest -v` 16 个测试通过。
 - Docker 容器内 `python hello.py`、workspace volume 挂载、断网均正常。
 - DeepSeek 工具名兼容处理：`fs.read` → `fs_read` 发送，响应映射回内部名。
-- 测试：66 passed，1 个 Docker 测试按需 skip；`ruff` 全绿。
+- 测试：78 passed（Docker 引擎不可用时 1 个 Docker 测试 skip）；`ruff` 全绿。
 
 调优过程中修掉的问题：
 

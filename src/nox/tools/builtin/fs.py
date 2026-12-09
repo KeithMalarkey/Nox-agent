@@ -28,7 +28,18 @@ def _truncate(text: str, limit: int = 20_000) -> tuple[str, bool]:
     return text[:limit] + "\n...[truncated]", True
 
 
+def _guard(ctx: ToolContext, path: str, action: str) -> str | None:
+    if ctx.policy is None:
+        return None
+    check = ctx.policy.check_write if action == "write" else ctx.policy.check_read
+    ok, reason = check(path)
+    return None if ok else reason
+
+
 async def read_file(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args["path"], "read")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     target = resolve(ctx, args["path"])
     if not target.is_file():
         return ToolResult(ok=False, error=f"not a file: {args['path']}")
@@ -42,6 +53,9 @@ async def read_file(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def write_file(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args["path"], "write")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     target = resolve(ctx, args["path"])
     target.parent.mkdir(parents=True, exist_ok=True)
     content = args.get("content", "")
@@ -50,6 +64,9 @@ async def write_file(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def edit_file(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args["path"], "write")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     target = resolve(ctx, args["path"])
     if not target.is_file():
         return ToolResult(ok=False, error=f"not a file: {args['path']}")
@@ -69,6 +86,9 @@ async def edit_file(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def list_dir(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args.get("path", "."), "read")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     target = resolve(ctx, args.get("path", "."))
     if not target.is_dir():
         return ToolResult(ok=False, error=f"not a directory: {args.get('path', '.')}")
@@ -79,6 +99,9 @@ async def list_dir(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def glob_files(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args.get("path", "."), "read")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     base = resolve(ctx, args.get("path", "."))
     pattern = args.get("pattern") or "*"
     matches: list[str] = []
@@ -93,6 +116,9 @@ async def glob_files(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def grep_files(args: dict, ctx: ToolContext) -> ToolResult:
+    problem = _guard(ctx, args.get("path", "."), "read")
+    if problem:
+        return ToolResult(ok=False, error=problem)
     base = resolve(ctx, args.get("path", "."))
     pattern = re.compile(args["pattern"])
     include = args.get("include") or "*"
@@ -103,13 +129,17 @@ async def grep_files(args: dict, ctx: ToolContext) -> ToolResult:
             if not fnmatch.fnmatch(name, include):
                 continue
             path = Path(root) / name
+            rel = str(path.relative_to(ctx.workspace.resolve())).replace("\\", "/")
+            if ctx.policy is not None:
+                allowed, _ = ctx.policy.check_read(rel)
+                if not allowed:
+                    continue
             try:
                 text = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
             for number, line in enumerate(text.splitlines(), start=1):
                 if pattern.search(line):
-                    rel = str(path.relative_to(ctx.workspace.resolve())).replace("\\", "/")
                     hits.append(f"{rel}:{number}: {line[:300]}")
                     if len(hits) >= 300:
                         return ToolResult(ok=True, data={"matches": hits, "truncated": True})

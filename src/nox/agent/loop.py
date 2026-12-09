@@ -51,6 +51,7 @@ class AgentResult:
     usage: Usage
     messages: list[AgentMessage]
     tool_results: list[dict[str, Any]] = field(default_factory=list)
+    tool_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
 class Agent:
@@ -119,6 +120,7 @@ class Agent:
         stop_reason = "completed"
         final_text = ""
         tool_results: list[dict[str, Any]] = []
+        tool_trace: list[dict[str, Any]] = []
 
         try:
             for turn in range(1, self.options.max_turns + 1):
@@ -165,6 +167,16 @@ class Agent:
                 results, terminated = await self._execute_tools(calls, ctx, turn)
                 tool_results = [r.to_dict() for r in results]
                 for call, result in zip(calls, results):
+                    tool_trace.append(
+                        {
+                            "name": call.name,
+                            "args": call.arguments,
+                            "ok": result.ok,
+                            "error": result.error,
+                            "exit_code": result.exit_code,
+                            "duration_ms": result.duration_ms,
+                        }
+                    )
                     await self._append(
                         ctx,
                         AgentMessage(
@@ -209,6 +221,7 @@ class Agent:
             usage=self.usage,
             messages=list(self.messages),
             tool_results=tool_results,
+            tool_trace=tool_trace,
         )
 
     # ----------------------------------------------------------------- helpers

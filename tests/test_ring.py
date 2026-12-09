@@ -7,6 +7,9 @@ from nox.llm.fake import FakeLLM, FakeTurn, fake_call
 from nox.models import Session, TaskNode, TaskStatus
 from nox.runtime.deps import RuntimeDeps
 from nox.runtime.ring import RingRunner
+from nox.storage.db import Database
+from nox.storage.repo import Repo
+from nox.tools.base import DenyAllPermissions
 from nox.tools.builtin import build_registry
 
 CHECKS = [
@@ -187,3 +190,41 @@ async def test_budget_stops_the_ring(tmp_path: Path):
     assert not result.passed
     assert result.status is TaskStatus.FAILED
     assert "budget" in result.reason.lower()
+
+
+async def test_artifacts_are_recorded(tmp_path: Path):
+    db = Database(tmp_path / "artifacts.sqlite3")
+    await db.connect()
+    repo = Repo(db)
+    deps = make_deps(happy_fakes(), repo=repo)
+    result = await RingRunner(deps, make_session(tmp_path), tmp_path, make_task()).run()
+
+    assert result.passed
+    artifacts = await repo.list_artifacts("t1")
+    assert any(item["path"] == "hello.py" for item in artifacts)
+    assert all(len(item["sha256"]) == 64 for item in artifacts)
+    await db.close()
+
+
+async def test_network_permission_denied_fails_task(tmp_path: Path):
+    fakes = happy_fakes()
+    fakes["specs"] = FakeLLM(
+        [
+            FakeTurn(
+                tool_calls=[
+                    fake_call(
+                        "submit_spec",
+                        requirements="needs network",
+                        checks=CHECKS,
+                        network=True,
+                    )
+                ],
+                usage=Usage(1, 1),
+            )
+        ]
+    )
+    deps = make_deps(fakes, permissions=DenyAllPermissions())
+    result = await RingRunner(deps, make_session(tmp_path), tmp_path, make_task()).run()
+
+    assert not result.passed
+    assert "network" in result.reason.lower()

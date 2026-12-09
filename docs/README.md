@@ -1,7 +1,7 @@
 # Nox 文档索引
 
 > 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）｜ 更新：2026-12-09
-> 当前验证：**66 passed，1 个 Docker 测试按需 skip**；ruff 全绿；DeepSeek + Docker 真实链路已跑通。
+> 当前验证：**78 passed**（Docker 引擎不可用时 1 个 Docker 测试 skip）；ruff 全绿；DeepSeek + Docker 真实链路已跑通。
 > **实现以 [09-工程实现](09-engineering.md) 和 [11-实现状态映射](11-implementation-status.md) 为准。**
 
 ## 文档
@@ -21,6 +21,7 @@
 | 10 | [平台与多租户](10-platform.md) | 设计 | 基础版已实现 |
 | 11 | [实现状态映射](11-implementation-status.md) | **实现对照** | v1.0 |
 | 12 | [架构图](12-architecture-diagrams.md) | **图形** | v1.0（含 [HTML 预览](architecture.html)） |
+| 13 | [Guardrails](13-guardrails.md) | **安全** | P0 已实现 |
 
 ## 架构快照
 
@@ -56,9 +57,10 @@ SessionRunner
 | 协作 | 环形流：spec → executor → verifier，失败按类型回退 |
 | 验收 | requirements + checks；`judge` 暂未配置，spec prompt 禁止使用 |
 | 终止 | checks / session 预算 / **task 预算 90k** / max turns |
-| 沙箱 | Docker，每 task 一容器，workspace volume 挂载；Docker 已实测 |
-| 网络 | 容器默认断网；细粒度联网授权尚未接入 |
+| 沙箱 | Docker，每 task 一容器，workspace volume 挂载；cap-drop / no-new-privileges / pids 限制 |
+| 网络 | 容器默认断网；spec 声明 `network=true` 后走用户授权 |
 | 工具 | 按 role 下发；工具名对 DeepSeek/OpenAI 做规范化 |
+| Guardrails | workspace root、session 归属、镜像白名单、受保护路径、shell denylist、SSRF、WS 限流 |
 | 任务 id | 持久化时加 graph 前缀，保证全局唯一 |
 | 恢复 | 启动标记 `interrupted`，可配置自动 resume |
 | 客户端 | aiohttp WebSocket + JSON 帧；Textual TUI |
