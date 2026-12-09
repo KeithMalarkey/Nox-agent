@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nox 架构图</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0;
+    padding: 32px;
+    background: #f5f6f8;
+    color: #111827;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .meta { margin: 0 0 24px; color: #4b5563; font-size: 14px; }
+  figure {
+    margin: 0 0 28px;
+    padding: 18px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.04);
+    overflow: auto;
+  }
+  figcaption { margin: 0 0 12px; font-size: 15px; color: #374151; }
+  figcaption strong { color: #111827; font-size: 17px; }
+  img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+  code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>Nox 架构图</h1>
+  <p class="meta">
+    来源：<code>docs/12-architecture-diagrams.md</code>（Mermaid 源码） ·
+    SVG：<code>docs/diagrams/</code> ·
+    实现说明：<code>docs/09-engineering.md</code> / <code>docs/11-implementation-status.md</code>
+  </p>
+
+  <figure>
+    <figcaption><strong>1. 系统上下文</strong> — 客户端、Nox Server、LLM、Docker、workspace、SQLite 的关系。</figcaption>
+    <img src="diagrams/01-system-context.svg" alt="Nox 系统上下文图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>2. 运行时组件</strong> — 入口层、编排层、Agent 层、支撑层的模块依赖。</figcaption>
+    <img src="diagrams/02-runtime-components.svg" alt="Nox 运行时组件图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>3. 一次多任务执行的时序</strong> — task.submit → decompose → wave 调度 → spec/executor/verifier → 事件落库。</figcaption>
+    <img src="diagrams/03-execution-sequence.svg" alt="Nox 任务执行时序图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>4. Supervisor 与 Worker 角色</strong> — decomposer / monitor / orchestrator 与 spec→executor→verifier 环形流。</figcaption>
+    <img src="diagrams/04-supervisor-worker.svg" alt="Nox Supervisor 与 Worker 角色图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>5. 任务状态机</strong> — 正常路径、失败回退、blocked、interrupted 与 resume。</figcaption>
+    <img src="diagrams/05-task-state-machine.svg" alt="Nox 任务状态机">
+  </figure>
+
+  <figure>
+    <figcaption><strong>6. 事件总线与持久化</strong> — 先写 SQLite，再 fan-out；订阅回放按 seq 去重。</figcaption>
+    <img src="diagrams/06-event-pipeline.svg" alt="Nox 事件管线图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>7. 部署与沙箱</strong> — 单 asyncio 进程、Docker task 容器、workspace volume、DeepSeek API。</figcaption>
+    <img src="diagrams/07-deployment-sandbox.svg" alt="Nox 部署与沙箱图">
+  </figure>
+
+  <figure>
+    <figcaption><strong>8. 数据模型</strong> — users / sessions / task_graphs / tasks / events / agents 等核心表。</figcaption>
+    <img src="diagrams/08-data-model.svg" alt="Nox 数据模型图">
+  </figure>
+</body>
+</html>

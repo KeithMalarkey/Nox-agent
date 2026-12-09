@@ -20,6 +20,7 @@
 | 09 | [工程实现](09-engineering.md) | **实际实现** | v2.0 |
 | 10 | [平台与多租户](10-platform.md) | 设计 | 基础版已实现 |
 | 11 | [实现状态映射](11-implementation-status.md) | **实现对照** | v1.0 |
+| 12 | [架构图](12-architecture-diagrams.md) | **图形** | v1.0（含 [HTML 预览](architecture.html)） |
 
 ## 架构快照
 
@@ -64,6 +65,7 @@ SessionRunner
 
 ## 阅读顺序
 
-1. 先看 [11-实现状态映射](11-implementation-status.md)：了解设计与实际的差异。
-2. 再看 [09-工程实现](09-engineering.md)：目录、模块、配置、生命周期。
-3. 需要理解背景时，按需读 01–08；它们是设计记录，不是当前代码规范。
+1. 想快速看结构：打开 [架构图](12-architecture-diagrams.md) 或 [HTML 预览](architecture.html)。
+2. 再看 [11-实现状态映射](11-implementation-status.md)：了解设计与实际的差异。
+3. 再看 [09-工程实现](09-engineering.md)：目录、模块、配置、生命周期。
+4. 需要理解背景时，按需读 01–08；它们是设计记录，不是当前代码规范。
