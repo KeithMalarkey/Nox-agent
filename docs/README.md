@@ -1,13 +1,15 @@
 # Nox 文档索引
 
-> 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）｜ 更新：2026-12-09
+> 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）｜ 更新：2026-12-10
 > 当前验证：**78 passed**（Docker 引擎不可用时 1 个 Docker 测试 skip）；ruff 全绿；DeepSeek + Docker 真实链路已跑通。
-> **实现以 [09-工程实现](09-engineering.md) 和 [11-实现状态映射](11-implementation-status.md) 为准。**
+> **交付记录看 [DELIVERY_LOG](DELIVERY_LOG.md)；当前设计看 [AGENT_DESIGN](AGENT_DESIGN.md)。**
 
 ## 文档
 
 | 编号 | 文档 | 类型 | 状态 |
 |---|---|---|---|
+| — | [交付日志](DELIVERY_LOG.md) | **交付记录** | 持续更新 |
+| — | [Agent 设计摘要](AGENT_DESIGN.md) | **当前设计** | v1.0 |
 | 00 | [需求规格](00-requirements.md) | 需求 | v1.0 |
 | 01 | [设计记录](01-design-notes.md) | 历史设计 | 保留 |
 | 02 | [工具系统](02-tool-system.md) | 设计 | 已实现 |
@@ -67,7 +69,9 @@ SessionRunner
 
 ## 阅读顺序
 
-1. 想快速看结构：打开 [架构图](12-architecture-diagrams.md) 或 [HTML 预览](architecture.html)。
-2. 再看 [11-实现状态映射](11-implementation-status.md)：了解设计与实际的差异。
-3. 再看 [09-工程实现](09-engineering.md)：目录、模块、配置、生命周期。
-4. 需要理解背景时，按需读 01–08；它们是设计记录，不是当前代码规范。
+1. 先看 [DELIVERY_LOG](DELIVERY_LOG.md)：我交付了什么、如何验证、对应提交。
+2. 再看 [AGENT_DESIGN](AGENT_DESIGN.md)：当前 Agent 的设计摘要。
+3. 想看结构：打开 [架构图](12-architecture-diagrams.md) 或 [HTML 预览](architecture.html)。
+4. 需要实现细节：看 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+5. 安全相关：[13-Guardrails](13-guardrails.md)。
+6. 需要理解背景时，按需读 01–08；它们是设计记录，不是当前代码规范。
