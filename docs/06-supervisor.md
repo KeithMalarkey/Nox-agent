@@ -1,6 +1,9 @@
 # Supervisor 逻辑
 
-> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+> **我给你的交付**：这是我为你实现的 Supervisor 说明。
+> 当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
+下面是我实现的任务拆解、状态观测和调度逻辑。
 
 ## 0. 实现偏差（以代码为准）
 
@@ -12,7 +15,9 @@
 > 状态：v0.1（提案）｜ 更新：2026-12-08
 > 前提：decomposer 是 LLM agent；monitor 与 orchestrator 不调用 LLM（见 05 §9）。
 
-## 1. 职责边界
+## 1. 我划定的职责边界
+
+我让三个组件各管一段，避免互相越权：
 
 | 组件 | 输入 | 输出 | 不做什么 |
 |---|---|---|---|

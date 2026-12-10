@@ -1,6 +1,9 @@
 # 客户端接入（TUI / Web）
 
-> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+> **我给你的交付**：这是我为你实现的客户端与协议说明。
+> 当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
+
+下面是我实现的协议帧、RPC 方法和 TUI 命令。
 
 ## 0. 实现偏差（以代码为准）
 
@@ -12,9 +15,9 @@
 
 > 状态：v1.0（实现方定稿）｜ 更新：2026-12-08
 
-## 1. 统一协议
+## 1. 我统一的协议
 
-所有客户端通过 **WebSocket + JSON** 连接 runtime：
+我让你所有客户端都通过 **WebSocket + JSON** 连接 runtime：
 
 ```
 ws://127.0.0.1:8787/ws
