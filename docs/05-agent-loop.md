@@ -1,9 +1,6 @@
 # Agent 循环与上下文管理
 
-> **我给你的交付**：这是我为你实现的 Agent 循环与上下文管理说明。
-> 当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
-
-下面是我实现的 Agent 内部循环、消息模型和上下文处理。
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
 
 ## 0. 实现偏差（以代码为准）
 
@@ -13,12 +10,12 @@
 - `judge` 检查未配置模型，spec prompt 已禁止使用。
 - `max_turns` 默认 30，每回合 tool_calls 上限 10。
 
-> 状态：v0.1（提案，基于 pi agent）｜ 更新：2026-12-08
+> 状态：v0.1（提案，基于 pi agent）
 > 说明：标 `[本项目]` 的是结合现有架构的落地选择，标 `[待确认]` 的需要作者拍板。
 
-## 1. 我实现的单个 Agent
+## 1. 单个 Agent 的构成
 
-我让你配置的每个 worker 都是一个 pi 式 `Agent` 实例：
+每个 worker 是一个 pi 式 `Agent` 实例：
 
 | 组成 | 说明 |
 |---|---|

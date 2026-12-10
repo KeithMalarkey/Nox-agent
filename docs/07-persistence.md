@@ -1,9 +1,6 @@
 # 持久化与恢复（SQLite）
 
-> **我给你的交付**：这是我为你实现的持久化与恢复说明。
-> 当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)；schema 以 `src/nox/storage/schema.sql` 为准。
-
-下面是我实现的表结构、写路径和崩溃恢复流程。
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)；schema 以 `src/nox/storage/schema.sql` 为准。
 
 ## 0. 实现偏差（以代码为准）
 
@@ -13,12 +10,10 @@
 - 归档/压缩已实现（`storage/archive.py` + CLI `archive/compact`）。
 - 启动恢复标记 `interrupted`；`[recovery].resume_on_start` 可自动重跑。
 
-> 状态：v0.1（提案）｜ 更新：2026-12-08
+> 状态：v0.1（提案）
 > 目标：崩溃后能恢复到"可继续执行"的状态，且全链路可审计、可 replay。
 
-## 1. 我实现的目标
-
-我为你保证：崩溃后能恢复到“可继续执行”的状态，并且全链路可审计、可 replay。
+## 1. 目标与非目标
 
 | 目标 | 说明 |
 |---|---|

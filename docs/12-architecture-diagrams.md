@@ -1,12 +1,9 @@
 # Nox 架构图
 
-> **我给你的交付**：这是我为你画的 Nox 架构图。
-> 更新：2026-12-09 ｜ 图形使用 Mermaid，GitHub 会直接渲染。
+> 图形使用 Mermaid，GitHub 会直接渲染。
 > 本地图形预览：[architecture.html](architecture.html)（SVG 在 `docs/diagrams/`）。
 > 本地查看：VS Code 安装 Mermaid 预览插件，或把代码块粘贴到 <https://mermaid.live>。
 > 文字版实现说明见 [09-工程实现](09-engineering.md) 和 [11-实现状态映射](11-implementation-status.md)。
-
-下面是 9 张图和它们对应的实现位置。
 
 ## 1. 系统上下文
 
@@ -334,16 +331,16 @@ erDiagram
         text payload_json
     }
     agents {
-        text id **PK**
+        text id PK
         text session_id
         text role
         text status
-    }**
+    }
 ```
 
 - `tasks.id` 是全局主键，所以实际持久化时带 graph 前缀：`<graph_id>:<node_id>`。
 - `events` 是事实来源；`messages` 用于上下文恢复。
-- `archived/archive_path` 支持 session 归档。**
+- `archived/archive_path` 支持 session 归档。
 
 ## 9. Guardrails 执行点
 

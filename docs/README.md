@@ -1,7 +1,6 @@
-# 我给你的 Nox 文档导航
+# Nox 文档索引
 
-> **这份索引是我为你整理的**：下面这些文档是我在实现 Nox 过程中交给你的设计、实现和验收说明。
-> 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）｜ 更新：2026-12-10
+> 实现版本：Nox 0.1.0（`src/nox`，CLI `nox`）
 > 当前验证：**78 passed**（Docker 引擎不可用时 1 个 Docker 测试 skip）；ruff 全绿；DeepSeek + Docker 真实链路已跑通。
 > **实现以 [09-工程实现](09-engineering.md) 和 [11-实现状态映射](11-implementation-status.md) 为准。**
 

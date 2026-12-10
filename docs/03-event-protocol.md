@@ -1,14 +1,13 @@
 # 事件协议与事件类型
 
-> **我给你的交付**：这是我为你实现的事件总线与协议说明。
-> 当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
-> 状态：v0.1（基于 pi agent）｜ 更新：2026-12-08
+> 设计记录：当前实现见 [09-工程实现](09-engineering.md) 与 [11-实现状态映射](11-implementation-status.md)。
 
-下面是我实现的事件顺序、信封字段、域事件和持久化语义。
+> 状态：v0.1（基于 pi agent 设计）
+> 来源：`@earendil-works/pi-agent-core` 的事件模型（Agent + subscribe）。
 
-## 1. 我采用的来源
+## 1. 设计来源
 
-我把 pi agent 的事件模型落地到了 Nox：
+本项目 agent 内部循环与事件模型**沿用 pi agent 的设计**：
 
 - 状态化 `Agent`，通过 `subscribe` 消费事件流。
 - 事件按 `agent_start → turn_* → message_* → tool_execution_* → agent_end` 的顺序产生。

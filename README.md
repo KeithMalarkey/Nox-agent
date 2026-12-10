@@ -2,7 +2,7 @@
 
 事件驱动的多 agent 运行时：任务拆解 → spec / executor / verifier 环形流 → 沙箱执行 → 验收交付。
 
-我在 `docs/` 里给你留了设计、实现和验收说明，从 [需求规格](docs/00-requirements.md) 和 [索引](docs/README.md) 开始。
+设计文档在 `docs/`，从 [需求规格](docs/00-requirements.md) 和 [索引](docs/README.md) 开始。
 图形化架构见 [docs/12-architecture-diagrams.md](docs/12-architecture-diagrams.md)，或直接打开 [docs/architecture.html](docs/architecture.html)。
 
 ## 当前状态
