@@ -11,12 +11,14 @@ from typing import Any
 
 from aiohttp import web
 
+from ..agent.loop import AgentOptions
 from ..config import AppConfig
 from ..events import Event, EventBus, new_id, now_ms
 from ..guardrails.policy import PolicyEngine
 from ..llm.base import LLMClient
 from ..llm.openai import OpenAICompatibleClient
 from ..models import Session, SessionStatus, TaskStatus
+from ..runtime.budget import BudgetLedger, TokenBucket
 from ..runtime.deps import RuntimeDeps
 from ..runtime.global_scheduler import GlobalScheduler
 from ..runtime.recovery import recover
@@ -69,6 +71,17 @@ class AgentServer:
         self.runs: dict[str, Run] = {}
         self.brokers: dict[str, list[BusPermissionBroker]] = {}
         self.connections: set[ClientConnection] = set()
+        self._active_sessions: set[str] = set()
+        self._cleanup_tasks: set[asyncio.Task[Any]] = set()
+        self.rate_limiter = (
+            TokenBucket(
+                config.budget.rate_burst_tokens,
+                config.budget.rate_tokens_per_sec,
+            )
+            if config.budget.rate_tokens_per_sec > 0
+            and config.budget.rate_burst_tokens > 0
+            else None
+        )
         self.scheduler = GlobalScheduler(
             max_concurrent=config.scheduler.max_concurrent,
             reserved_normal=config.scheduler.reserved_normal,
@@ -76,7 +89,17 @@ class AgentServer:
 
     # --------------------------------------------------------------- lifecycle
     async def start(self) -> None:
+        if self.config.sandbox.backend != "docker" and self.config.server.host not in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        }:
+            raise RuntimeError(
+                "refusing to expose a local sandbox on a non-loopback address; "
+                "set [sandbox].backend = \"docker\" or bind to 127.0.0.1"
+            )
         await self.db.connect()
+        await self.repo.expire_budget_reservations()
         self.bus.set_sink(self.repo.append_event)
         report = await recover(
             self.repo,
@@ -99,6 +122,8 @@ class AgentServer:
 
     async def _start_resume(self, session_id: str) -> dict[str, Any]:
         session = await self._require_session(session_id)
+        if session.id in self._active_sessions:
+            raise RpcError("CONFLICT", "session already has an active run")
         deps = self._make_deps(session)
         runner = SessionRunner(
             deps,
@@ -120,14 +145,40 @@ class AgentServer:
                 log.exception("resume failed: %s", run_id)
 
         task = asyncio.create_task(run_main())
-        self.runs[run_id] = Run(
+        run = Run(
             run_id=run_id,
             session_id=session.id,
             runner=runner,
             deps=deps,
             task=task,
         )
+        self._track_run(run)
         return {"run_id": run_id, "session_id": session.id, "resumed": True}
+
+    def _track_run(self, run: Run) -> None:
+        self.runs[run.run_id] = run
+        self._active_sessions.add(run.session_id)
+        run.task.add_done_callback(lambda _task: self._on_run_done(run))
+
+    def _on_run_done(self, run: Run) -> None:
+        self.runs.pop(run.run_id, None)
+        if not any(item.session_id == run.session_id for item in self.runs.values()):
+            self._active_sessions.discard(run.session_id)
+        cleanup = asyncio.create_task(self._close_run_broker(run))
+        self._cleanup_tasks.add(cleanup)
+        cleanup.add_done_callback(self._cleanup_tasks.discard)
+
+    async def _close_run_broker(self, run: Run) -> None:
+        broker = run.deps.permissions
+        close = getattr(broker, "close", None)
+        if close is None:
+            return
+        brokers = self.brokers.get(run.session_id, [])
+        if broker in brokers:
+            brokers.remove(broker)
+        if not brokers:
+            self.brokers.pop(run.session_id, None)
+        await close()
 
     async def _cleanup_containers(self, session_id: str) -> int:
         tasks = await self.repo.list_tasks(session_id)
@@ -141,11 +192,15 @@ class AgentServer:
             tasks.append(run.task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        for brokers in self.brokers.values():
-            for broker in brokers:
+        if self._cleanup_tasks:
+            await asyncio.gather(*list(self._cleanup_tasks), return_exceptions=True)
+            self._cleanup_tasks.clear()
+        for brokers in list(self.brokers.values()):
+            for broker in list(brokers):
                 await broker.close()
         self.brokers.clear()
         self.runs.clear()
+        self._active_sessions.clear()
         await self.bus.close()
         await self.db.close()
 
@@ -167,9 +222,15 @@ class AgentServer:
     # -------------------------------------------------------------------- auth
     async def rpc_auth_login(self, conn: ClientConnection, params: dict[str, Any]) -> dict[str, Any]:
         token = str(params.get("token") or "")
-        if self.config.auth.required and token not in self.config.auth.tokens:
-            raise RpcError("UNAUTHORIZED", "invalid token")
-        user_id = self.config.auth.tokens.get(token) or token or "local"
+        if self.config.auth.required:
+            user_id = self.config.auth.tokens.get(token)
+            if not user_id:
+                raise RpcError("UNAUTHORIZED", "invalid token")
+        else:
+            # In auth-off mode, arbitrary token strings must not become user ids.
+            # Only explicitly configured tokens are trusted; everything else is
+            # the local development user.
+            user_id = self.config.auth.tokens.get(token) or "local"
         tier = self.config.auth.tiers.get(user_id, "normal")
         quota = (
             self.config.auth.vip_quota_tokens
@@ -269,7 +330,7 @@ class AgentServer:
     ) -> dict[str, Any]:
         session = await self._require_session(str(params.get("session_id") or ""), conn)
         await self._cancel_session_runs(session.id)
-        for broker in self.brokers.pop(session.id, []):
+        for broker in list(self.brokers.pop(session.id, [])):
             await broker.close()
         session.status = SessionStatus.CLOSED
         session.updated_at = now_ms()
@@ -302,7 +363,9 @@ class AgentServer:
         self, conn: ClientConnection, params: dict[str, Any]
     ) -> dict[str, Any]:
         session = await self._require_session(str(params.get("session_id") or ""), conn)
-        if any(run.session_id == session.id for run in self.runs.values()):
+        if session.id in self._active_sessions or any(
+            run.session_id == session.id for run in self.runs.values()
+        ):
             raise RpcError("CONFLICT", "cannot archive a session with running tasks")
         path = await archive_session(self.db, self.repo, session.id)
         session.archived = True
@@ -339,13 +402,17 @@ class AgentServer:
 
     async def _cancel_session_runs(self, session_id: str) -> int:
         cancelled = 0
+        tasks: list[asyncio.Task[Any]] = []
         for run in list(self.runs.values()):
             if run.session_id != session_id:
                 continue
             for agent in list(run.deps.active_agents.values()):
                 agent.abort()
             run.task.cancel()
+            tasks.append(run.task)
             cancelled += 1
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         return cancelled
 
     # ------------------------------------------------------------------- tasks
@@ -360,6 +427,10 @@ class AgentServer:
             session = await self._require_session(session_id, conn)
         else:
             session = await self._create_session(conn, params)
+        if session.status is SessionStatus.CLOSED:
+            raise RpcError("CONFLICT", "session is closed")
+        if session.id in self._active_sessions:
+            raise RpcError("CONFLICT", "session already has an active run")
 
         deps = self._make_deps(session)
         runner = SessionRunner(
@@ -384,13 +455,14 @@ class AgentServer:
                 log.exception("run failed: %s", run_id)
 
         task = asyncio.create_task(run_main())
-        self.runs[run_id] = Run(
+        run = Run(
             run_id=run_id,
             session_id=session.id,
             runner=runner,
             deps=deps,
             task=task,
         )
+        self._track_run(run)
         return {
             "run_id": run_id,
             "session_id": session.id,
@@ -411,6 +483,7 @@ class AgentServer:
         if target_session:
             await self._require_session(target_session, conn)
         cancelled = 0
+        tasks: list[asyncio.Task[Any]] = []
         for run in list(self.runs.values()):
             if run_id and run.run_id != run_id:
                 continue
@@ -421,7 +494,10 @@ class AgentServer:
             for agent in list(run.deps.active_agents.values()):
                 agent.abort()
             run.task.cancel()
+            tasks.append(run.task)
             cancelled += 1
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         return {"cancelled": cancelled}
 
     async def rpc_task_list(
@@ -464,7 +540,7 @@ class AgentServer:
             if run is not None:
                 await self._require_session(run.session_id, conn)
         steered = 0
-        for run in self.runs.values():
+        for run in list(self.runs.values()):
             if run_id and run.run_id != run_id:
                 continue
             if session_id and run.session_id != session_id:
@@ -495,11 +571,16 @@ class AgentServer:
         if not permission_id:
             raise RpcError("BAD_REQUEST", "permission_id is required")
         approved = bool(params.get("approved"))
+        permission = await self.repo.get_permission(permission_id)
+        if permission is None:
+            raise RpcError("NOT_FOUND", f"unknown permission: {permission_id}")
+        session_id = str(permission.get("session_id") or "")
+        if session_id:
+            await self._require_session(session_id, conn)
         resolved = False
-        for brokers in self.brokers.values():
-            for broker in brokers:
-                if broker.resolve(permission_id, approved):
-                    resolved = True
+        for broker in list(self.brokers.get(session_id, [])):
+            if broker.resolve(permission_id, approved):
+                resolved = True
         return {"permission_id": permission_id, "resolved": resolved}
 
     # ------------------------------------------------------------- subscribing
@@ -542,15 +623,23 @@ class AgentServer:
 
     # ---------------------------------------------------------------- internals
     def _make_deps(self, session: Session) -> RuntimeDeps:
-        def sandbox_factory(session_id: str, task: Any, spec: Any) -> Sandbox:
+        def make_sandbox(
+            session_id: str, task: Any, spec: Any, *, suffix: str = ""
+        ) -> Sandbox:
             if self._sandbox_override is not None:
                 return self._sandbox_override(session_id, task, spec)
             return create_sandbox(
                 self.config.sandbox,
                 session.workspace,
-                task.id,
+                f"{task.id}{suffix}",
                 session_id,
             )
+
+        def sandbox_factory(session_id: str, task: Any, spec: Any) -> Sandbox:
+            return make_sandbox(session_id, task, spec)
+
+        def checker_sandbox_factory(session_id: str, task: Any, spec: Any) -> Sandbox:
+            return make_sandbox(session_id, task, spec, suffix="-check")
 
         broker = BusPermissionBroker(
             self.bus,
@@ -566,7 +655,21 @@ class AgentServer:
             models=self.config.models,
             repo=self.repo,
             permissions=broker,
+            budget=BudgetLedger(self.repo),
+            rate_limiter=self.rate_limiter,
+            budget_ttl_ms=self.config.budget.reservation_ttl_seconds * 1000,
             sandbox_factory=sandbox_factory,
+            checker_sandbox_factory=checker_sandbox_factory,
+            snapshot_checker_workspace=self.config.sandbox.snapshot_checker_workspace,
+            options=AgentOptions(
+                max_turns=self.config.agent.max_turns,
+                max_tool_calls_per_turn=self.config.agent.max_tool_calls_per_turn,
+                keep_turns=self.config.agent.keep_turns,
+                max_context_chars=self.config.agent.max_context_chars,
+                max_output_tokens=self.config.agent.max_output_tokens,
+                compact_threshold=self.config.agent.compact_threshold,
+                max_tool_output_chars=self.config.agent.max_tool_output_chars,
+            ),
             max_executor_retries=3,
             max_spec_retries=2,
             max_depth=self.config.max_depth(),

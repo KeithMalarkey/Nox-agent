@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from .global_scheduler import GlobalScheduler
 from .monitor import Monitor
 from .orchestrator import Orchestrator
 from .ring import RingResult, RingRunner
-from .scheduler import compute_priority
+from .scheduler import FairScheduler
 
 
 class SessionRunner:
@@ -67,6 +68,7 @@ class SessionRunner:
         self.orchestrator = Orchestrator(deps) if enable_monitor else None
         self._monitor_sub = None
         self._tick_task: asyncio.Task[None] | None = None
+        self._resumed: set[str] = set()
 
     async def start(self, goal: str, *, decompose: bool = True) -> Session:
         await self._start_monitoring()
@@ -106,10 +108,12 @@ class SessionRunner:
         self.session.status = SessionStatus.RUNNING
         self.table = await self.deps.repo.load_task_table(self.session.id)
 
+        await self.deps.repo.mark_actions_unknown(self.session.id)
         for node in self.table.all_nodes():
             if node.status is TaskStatus.INTERRUPTED or node.status.is_in_flight:
                 node.status = TaskStatus.CREATED
-                node.spec = None
+                # Keep the spec and checkpoints; the ring can resume from them.
+                self._resumed.add(node.id)
                 await self._persist_node(node)
 
         for graph in self.table.graphs:
@@ -144,19 +148,91 @@ class SessionRunner:
 
     # ------------------------------------------------------------- concurrency
     async def _run_ready(self) -> None:
-        semaphore = asyncio.Semaphore(self.max_concurrent)
+        scheduler = FairScheduler()
+        scheduled: set[str] = set()
+        pending: dict[asyncio.Task[Any], TaskNode] = {}
+        critical = {
+            graph.id: self._critical_path_lengths(graph) for graph in self.table.graphs
+        }
+        tier_weight = 2.0 if self.tier == "vip" else 1.0
+
         while True:
-            ready = self._ready_nodes()
-            if not ready:
-                break
-            ready.sort(key=lambda item: compute_priority(explicit=item[1].priority))
+            for graph, node in self._ready_nodes():
+                if node.id in scheduled:
+                    continue
+                path = critical.get(graph.id, {}).get(node.id, 1)
+                weight = (
+                    tier_weight
+                    * (1.0 + max(0, node.priority) * 0.5)
+                    * (1.0 + path * 0.25)
+                )
+                scheduler.push(
+                    node.id,
+                    weight=weight,
+                    cost=1.0,
+                    pinned=node.priority >= 100,
+                )
+                scheduled.add(node.id)
 
-            async def run_one(graph: TaskGraph, node: TaskNode) -> None:
-                async with semaphore:
-                    await self._run_node(graph, node)
+            while len(pending) < self.max_concurrent:
+                key = scheduler.pop(time.monotonic())
+                if key is None:
+                    break
+                node = self.table.get_node(key)
+                graph = self.table.get_graph_of(key)
+                if node is None or graph is None:
+                    scheduled.discard(key)
+                    continue
+                task = asyncio.create_task(self._run_node(graph, node))
+                pending[task] = node
 
-            await asyncio.gather(*(run_one(graph, node) for graph, node in ready))
+            if not pending:
+                if len(scheduler) == 0:
+                    break
+                eligible = scheduler.next_eligible_at()
+                delay = max(0.05, (eligible or time.monotonic()) - time.monotonic())
+                await asyncio.sleep(min(delay, 1.0))
+                continue
+
+            done, _ = await asyncio.wait(
+                set(pending), return_when=asyncio.FIRST_COMPLETED
+            )
+            errors: list[BaseException] = []
+            for task in done:
+                node = pending.pop(task)
+                scheduled.discard(node.id)
+                try:
+                    task.result()
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as exc:  # noqa: BLE001 - re-raised below
+                    errors.append(exc)
+            if errors:
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                raise errors[0]
+
         await self._mark_leftovers()
+
+    @staticmethod
+    def _critical_path_lengths(graph: TaskGraph) -> dict[str, int]:
+        children: dict[str, list[str]] = {}
+        for node_id, deps in graph.edges.items():
+            for dep in deps:
+                children.setdefault(dep, []).append(node_id)
+        memo: dict[str, int] = {}
+
+        def visit(node_id: str) -> int:
+            if node_id in memo:
+                return memo[node_id]
+            downstream = children.get(node_id, [])
+            memo[node_id] = 1 + max((visit(child) for child in downstream), default=0)
+            return memo[node_id]
+
+        for node_id in graph.nodes:
+            visit(node_id)
+        return memo
 
     def _ready_nodes(self) -> list[tuple[TaskGraph, TaskNode]]:
         ready: list[tuple[TaskGraph, TaskNode]] = []
@@ -236,7 +312,11 @@ class SessionRunner:
         return self.session.budget_used >= self.session.budget_total
 
     async def _run_ring(self, node: TaskNode) -> RingResult:
-        ring = RingRunner(self.deps, self.session, self.workspace, node)
+        resume = node.id in self._resumed
+        self._resumed.discard(node.id)
+        ring = RingRunner(
+            self.deps, self.session, self.workspace, node, resume=resume
+        )
         if self.scheduler is None:
             return await ring.run(node.goal or node.title)
         async with self.scheduler.slot(self.tier):

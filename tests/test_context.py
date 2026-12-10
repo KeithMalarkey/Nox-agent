@@ -1,5 +1,6 @@
 from nox.agent.context import ContextManager
 from nox.agent.messages import AgentMessage
+from nox.llm.base import ToolCall
 
 
 def test_prunes_old_turns_but_keeps_recent():
@@ -24,6 +25,30 @@ def test_long_tool_output_is_truncated():
     built = context.build([AgentMessage(role="tool", content="x" * 200)])
     assert len(built[-1].content) <= 60
     assert "truncated" in built[-1].content
+
+
+def test_dropping_old_turns_never_orphans_tool_results():
+    context = ContextManager("", keep_turns=10, max_chars=100, compact_threshold=0.9)
+    messages = [
+        AgentMessage(role="user", content="u" * 40),
+        AgentMessage(
+            role="assistant",
+            content="a" * 40,
+            tool_calls=[ToolCall(id="call_1", name="fs.read")],
+        ),
+        AgentMessage(role="tool", content="t" * 40, tool_call_id="call_1"),
+        AgentMessage(role="user", content="v" * 40),
+    ]
+
+    built = context.build(messages)
+
+    seen_calls: set[str] = set()
+    for message in built:
+        if message.role == "assistant":
+            seen_calls.update(call.id for call in message.tool_calls)
+        if message.role == "tool":
+            assert message.tool_call_id in seen_calls
+    assert [message.content for message in built] == ["v" * 40]
 
 
 def test_hard_limit_drops_oldest():

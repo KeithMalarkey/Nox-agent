@@ -215,7 +215,12 @@ class EventBus:
         self._subs.discard(sub)
 
     async def publish(self, event: Event) -> Event:
-        if self._sink is not None:
+        # Token-level deltas are high-volume UI telemetry. They are broadcast to
+        # live subscribers, but must not be written to SQLite (see docs/03 §7);
+        # replay uses message_completed and tool.completed instead.
+        if self._sink is not None and not (
+            event.type == "agent.message_delta" or event.type.endswith(".delta")
+        ):
             event.seq = await self._sink(event)
         for sub in list(self._subs):
             if sub.matches(event):

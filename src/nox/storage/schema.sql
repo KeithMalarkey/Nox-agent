@@ -129,6 +129,55 @@ CREATE TABLE IF NOT EXISTS permissions (
 );
 CREATE INDEX IF NOT EXISTS idx_permissions_session ON permissions(session_id, status);
 
+CREATE TABLE IF NOT EXISTS budget_accounts (
+  scope           TEXT PRIMARY KEY,
+  limit_tokens    INTEGER NOT NULL,
+  used_tokens     INTEGER NOT NULL DEFAULT 0,
+  reserved_tokens INTEGER NOT NULL DEFAULT 0,
+  updated_at      INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS budget_reservations (
+  id            TEXT PRIMARY KEY,
+  session_id    TEXT NOT NULL,
+  task_id       TEXT,
+  agent_id      TEXT,
+  amount        INTEGER NOT NULL,
+  scopes_json   TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  actual_tokens INTEGER,
+  expires_at    INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_budget_res_session ON budget_reservations(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_budget_res_expiry ON budget_reservations(status, expires_at);
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  task_id      TEXT NOT NULL,
+  agent_id     TEXT,
+  role         TEXT,
+  turn         INTEGER,
+  payload_json TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_task ON checkpoints(task_id, role, created_at);
+
+CREATE TABLE IF NOT EXISTS actions (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  task_id      TEXT,
+  agent_id     TEXT,
+  tool         TEXT NOT NULL,
+  args_json    TEXT NOT NULL,
+  status       TEXT NOT NULL,
+  result_json  TEXT,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_actions_task ON actions(task_id, status);
+
 CREATE TABLE IF NOT EXISTS alerts (
   id         TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,

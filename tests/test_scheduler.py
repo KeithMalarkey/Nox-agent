@@ -1,4 +1,4 @@
-from nox.runtime.scheduler import Scheduler, compute_priority
+from nox.runtime.scheduler import FairScheduler, Scheduler, compute_priority
 
 
 def test_priority_order():
@@ -33,3 +33,36 @@ def test_remove():
     scheduler.remove("a")
     assert scheduler.pop() is None
     assert len(scheduler) == 0
+
+
+def test_fair_scheduler_prefers_higher_weight():
+    scheduler = FairScheduler()
+    scheduler.push("low", weight=1)
+    scheduler.push("high", weight=10)
+    assert scheduler.pop(now=0) == "high"
+    assert scheduler.pop(now=0) == "low"
+
+
+def test_fair_scheduler_ages_waiting_tasks():
+    scheduler = FairScheduler()
+    scheduler.push("old", weight=1)
+    scheduler.push("high", weight=10)
+    assert scheduler.pop(now=0) == "high"
+    scheduler.push("new", weight=1)
+    assert scheduler.pop(now=0) == "old"
+    assert scheduler.pop(now=0) == "new"
+
+
+def test_fair_scheduler_respects_next_eligible():
+    scheduler = FairScheduler()
+    scheduler.push("retry", next_eligible_at=10)
+    assert scheduler.pop(now=0) is None
+    assert scheduler.pop(now=11) == "retry"
+
+
+def test_fair_scheduler_pinned_first():
+    scheduler = FairScheduler()
+    scheduler.push("normal", weight=1)
+    scheduler.push("pinned", weight=0.1, pinned=True)
+    assert scheduler.pop(now=0) == "pinned"
+    assert scheduler.pop(now=0) == "normal"

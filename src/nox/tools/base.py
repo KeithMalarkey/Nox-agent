@@ -57,4 +57,5 @@ class ToolResult:
             "exit_code": self.exit_code,
             "duration_ms": self.duration_ms,
             "truncated": self.truncated,
+            "terminate": self.terminate,
         }

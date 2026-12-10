@@ -8,6 +8,7 @@
 - monitor 阈值与 hook 已实现；orchestrator 对同一 agent steering 超过 2 次后直接 `abort()`。
 - replan 只接受单叶子计划；失败原因含 `budget` 时不 replan。
 - 全局并发由 `GlobalScheduler` 控制（`max_concurrent` + `reserved_normal`），不是严格的抢占式优先级。
+- 会话内就绪任务由 `FairScheduler` 加权公平队列调度：tier、显式 priority、critical path 共同决定权重，waiting task 通过 virtual time 老化；暂不做运行中抢占。
 
 > 状态：v0.1（提案）
 > 前提：decomposer 是 LLM agent；monitor 与 orchestrator 不调用 LLM（见 05 §9）。

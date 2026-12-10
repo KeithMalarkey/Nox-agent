@@ -601,6 +601,372 @@ class Repo:
             await conn.commit()
         return alert_id
 
+    # ------------------------------------------------------------------ budget
+    async def ensure_budget_account(
+        self, scope: str, limit_tokens: int, used_tokens: int = 0
+    ) -> None:
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute(
+                """
+                INSERT INTO budget_accounts
+                  (scope, limit_tokens, used_tokens, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(scope) DO UPDATE SET
+                  limit_tokens = excluded.limit_tokens,
+                  used_tokens = MAX(budget_accounts.used_tokens, excluded.used_tokens),
+                  updated_at = excluded.updated_at
+                """,
+                (
+                    scope,
+                    max(0, int(limit_tokens)),
+                    max(0, int(used_tokens)),
+                    now_ms(),
+                ),
+            )
+            await conn.commit()
+
+    async def reserve_budget(
+        self,
+        *,
+        session_id: str,
+        task_id: str | None,
+        agent_id: str | None,
+        amount: int,
+        limits: dict[str, int],
+        ttl_ms: int = 600_000,
+    ) -> dict | None:
+        """Atomically reserve tokens across all scopes or return None."""
+        amount = max(1, int(amount))
+        now = now_ms()
+        scopes = sorted(limits)
+        reservation_id = new_id("bres")
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                for scope in scopes:
+                    limit = max(0, int(limits[scope]))
+                    await conn.execute(
+                        """
+                        INSERT INTO budget_accounts
+                          (scope, limit_tokens, used_tokens, reserved_tokens, updated_at)
+                        VALUES (?, ?, 0, 0, ?)
+                        ON CONFLICT(scope) DO UPDATE SET
+                          limit_tokens = excluded.limit_tokens,
+                          updated_at = excluded.updated_at
+                        """,
+                        (scope, limit, now),
+                    )
+                    cur = await conn.execute(
+                        "SELECT used_tokens, reserved_tokens, limit_tokens "
+                        "FROM budget_accounts WHERE scope = ?",
+                        (scope,),
+                    )
+                    row = await cur.fetchone()
+                    assert row is not None
+                    if (
+                        int(row["used_tokens"])
+                        + int(row["reserved_tokens"])
+                        + amount
+                        > int(row["limit_tokens"])
+                    ):
+                        await conn.rollback()
+                        return None
+                for scope in scopes:
+                    await conn.execute(
+                        "UPDATE budget_accounts SET reserved_tokens = reserved_tokens + ?, "
+                        "updated_at = ? WHERE scope = ?",
+                        (amount, now, scope),
+                    )
+                await conn.execute(
+                    """
+                    INSERT INTO budget_reservations
+                      (id, session_id, task_id, agent_id, amount, scopes_json,
+                       status, expires_at, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                    """,
+                    (
+                        reservation_id,
+                        session_id,
+                        task_id,
+                        agent_id,
+                        amount,
+                        _json(scopes),
+                        now + max(1, ttl_ms),
+                        now,
+                    ),
+                )
+                await conn.commit()
+            except Exception:
+                await conn.rollback()
+                raise
+        return {"id": reservation_id, "amount": amount, "scopes": scopes}
+
+    async def settle_budget(self, reservation_id: str, actual_tokens: int) -> dict | None:
+        actual = max(0, int(actual_tokens))
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await conn.execute(
+                    "SELECT * FROM budget_reservations WHERE id = ?", (reservation_id,)
+                )
+                row = await cur.fetchone()
+                if row is None or row["status"] != "active":
+                    await conn.rollback()
+                    return None
+                amount = int(row["amount"])
+                scopes = json.loads(row["scopes_json"])
+                for scope in scopes:
+                    await conn.execute(
+                        "UPDATE budget_accounts SET "
+                        "reserved_tokens = MAX(0, reserved_tokens - ?), "
+                        "used_tokens = used_tokens + ?, updated_at = ? "
+                        "WHERE scope = ?",
+                        (amount, actual, now_ms(), scope),
+                    )
+                await conn.execute(
+                    "UPDATE budget_reservations SET status = 'settled', actual_tokens = ? "
+                    "WHERE id = ?",
+                    (actual, reservation_id),
+                )
+                overrun: list[str] = []
+                for scope in scopes:
+                    cur = await conn.execute(
+                        "SELECT used_tokens, limit_tokens FROM budget_accounts WHERE scope = ?",
+                        (scope,),
+                    )
+                    account = await cur.fetchone()
+                    if account is not None and int(account["used_tokens"]) > int(
+                        account["limit_tokens"]
+                    ):
+                        overrun.append(scope)
+                await conn.commit()
+            except Exception:
+                await conn.rollback()
+                raise
+        return {"id": reservation_id, "actual": actual, "overrun": overrun}
+
+    async def release_budget(self, reservation_id: str) -> bool:
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await conn.execute(
+                    "SELECT * FROM budget_reservations WHERE id = ?", (reservation_id,)
+                )
+                row = await cur.fetchone()
+                if row is None or row["status"] != "active":
+                    await conn.rollback()
+                    return False
+                for scope in json.loads(row["scopes_json"]):
+                    await conn.execute(
+                        "UPDATE budget_accounts SET "
+                        "reserved_tokens = MAX(0, reserved_tokens - ?), updated_at = ? "
+                        "WHERE scope = ?",
+                        (int(row["amount"]), now_ms(), scope),
+                    )
+                await conn.execute(
+                    "UPDATE budget_reservations SET status = 'released' WHERE id = ?",
+                    (reservation_id,),
+                )
+                await conn.commit()
+            except Exception:
+                await conn.rollback()
+                raise
+        return True
+
+    async def expire_budget_reservations(self, now: int | None = None) -> int:
+        """Expire stale reservations. Unknown usage is charged conservatively."""
+        now = now or now_ms()
+        expired = 0
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await conn.execute(
+                    "SELECT * FROM budget_reservations "
+                    "WHERE status = 'active' AND expires_at <= ?",
+                    (now,),
+                )
+                rows = await cur.fetchall()
+                for row in rows:
+                    amount = int(row["amount"])
+                    for scope in json.loads(row["scopes_json"]):
+                        await conn.execute(
+                            "UPDATE budget_accounts SET "
+                            "reserved_tokens = MAX(0, reserved_tokens - ?), "
+                            "used_tokens = used_tokens + ?, updated_at = ? "
+                            "WHERE scope = ?",
+                            (amount, amount, now, scope),
+                        )
+                    await conn.execute(
+                        "UPDATE budget_reservations SET status = 'expired', "
+                        "actual_tokens = ? WHERE id = ?",
+                        (amount, row["id"]),
+                    )
+                    expired += 1
+                await conn.commit()
+            except Exception:
+                await conn.rollback()
+                raise
+        return expired
+
+    # ------------------------------------------------------------- checkpoints
+    async def save_checkpoint(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        agent_id: str | None,
+        role: str | None,
+        turn: int | None,
+        payload: dict,
+    ) -> str:
+        checkpoint_id = new_id("ckpt")
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute(
+                """
+                INSERT INTO checkpoints
+                  (id, session_id, task_id, agent_id, role, turn, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    checkpoint_id,
+                    session_id,
+                    task_id,
+                    agent_id,
+                    role,
+                    turn,
+                    _json(payload),
+                    now_ms(),
+                ),
+            )
+            await conn.commit()
+        return checkpoint_id
+
+    async def latest_checkpoint(
+        self, task_id: str, role: str | None = None
+    ) -> dict | None:
+        conn = self.db.get()
+        if role is None:
+            cur = await conn.execute(
+                "SELECT * FROM checkpoints WHERE task_id = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (task_id,),
+            )
+        else:
+            cur = await conn.execute(
+                "SELECT * FROM checkpoints WHERE task_id = ? AND role = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (task_id, role),
+            )
+        row = await cur.fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        data["payload"] = json.loads(data.pop("payload_json"))
+        return data
+
+    # ---------------------------------------------------------------- actions
+    async def get_action(self, action_id: str) -> dict | None:
+        conn = self.db.get()
+        cur = await conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,))
+        row = await cur.fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        data["args"] = json.loads(data.pop("args_json"))
+        raw_result = data.pop("result_json")
+        data["result"] = json.loads(raw_result) if raw_result else None
+        return data
+
+    async def start_action(
+        self,
+        *,
+        action_id: str,
+        session_id: str,
+        task_id: str | None,
+        agent_id: str | None,
+        tool: str,
+        args: dict,
+    ) -> dict | None:
+        """Record an action start. Returns a succeeded prior result if replayable."""
+        async with self._lock:
+            conn = self.db.get()
+            cur = await conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,))
+            row = await cur.fetchone()
+            if row is not None and row["status"] == "succeeded":
+                data = dict(row)
+                data["args"] = json.loads(data.pop("args_json"))
+                raw_result = data.pop("result_json")
+                data["result"] = json.loads(raw_result) if raw_result else None
+                return data
+            now = now_ms()
+            await conn.execute(
+                """
+                INSERT INTO actions
+                  (id, session_id, task_id, agent_id, tool, args_json, status,
+                   result_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'started', NULL, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                  status = 'started',
+                  updated_at = excluded.updated_at
+                """,
+                (
+                    action_id,
+                    session_id,
+                    task_id,
+                    agent_id,
+                    tool,
+                    _json(args),
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        return None
+
+    async def finish_action(
+        self, action_id: str, result: dict, *, ok: bool
+    ) -> None:
+        async with self._lock:
+            conn = self.db.get()
+            await conn.execute(
+                "UPDATE actions SET status = ?, result_json = ?, updated_at = ? "
+                "WHERE id = ?",
+                ("succeeded" if ok else "failed", _json(result), now_ms(), action_id),
+            )
+            await conn.commit()
+
+    async def mark_actions_unknown(self, session_id: str) -> int:
+        async with self._lock:
+            conn = self.db.get()
+            cur = await conn.execute(
+                "UPDATE actions SET status = 'unknown', updated_at = ? "
+                "WHERE session_id = ? AND status = 'started'",
+                (now_ms(), session_id),
+            )
+            await conn.commit()
+            return cur.rowcount or 0
+
+    async def list_actions(self, task_id: str) -> list[dict]:
+        conn = self.db.get()
+        cur = await conn.execute(
+            "SELECT * FROM actions WHERE task_id = ? ORDER BY created_at ASC",
+            (task_id,),
+        )
+        out = []
+        for row in await cur.fetchall():
+            data = dict(row)
+            data["args"] = json.loads(data.pop("args_json"))
+            raw_result = data.pop("result_json")
+            data["result"] = json.loads(raw_result) if raw_result else None
+            out.append(data)
+        return out
+
     # ------------------------------------------------------------------ helpers
     def _row_to_session(self, row) -> Session:
         return Session(

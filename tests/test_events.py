@@ -41,6 +41,30 @@ async def test_type_filter_is_prefix_based():
     assert seen == ["agent.started", "agent.turn_started"]
 
 
+async def test_token_deltas_are_broadcast_but_not_persisted():
+    persisted: list[str] = []
+
+    async def sink(event: Event) -> int:
+        persisted.append(event.type)
+        return 1
+
+    bus = EventBus(sink)
+    seen: list[Event] = []
+
+    async def handler(event: Event) -> None:
+        seen.append(event)
+
+    bus.subscribe(handler)
+    delta = await bus.publish(Event(type="agent.message_delta", session_id="s"))
+    persisted_event = await bus.publish(Event(type="task.created", session_id="s"))
+    await asyncio.sleep(0.01)
+
+    assert persisted == ["task.created"]
+    assert delta.seq is None
+    assert persisted_event.seq == 1
+    assert [event.type for event in seen] == ["agent.message_delta", "task.created"]
+
+
 async def test_session_and_task_filters():
     bus = EventBus()
     seen: list[str] = []

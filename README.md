@@ -19,14 +19,14 @@
 
 已实现并通过测试：
 
-- 事件先落库再派发、DAG 校验、优先级堆、上下文裁剪
-- 工具校验/执行、Agent 工具循环、预算中断
-- spec → executor → verifier 闭环、失败回退、spec 重写、下游 blocked
-- monitor 事件流 hook、orchestrator steer/abort、失败任务 replan
+- 事件先落库再派发、DAG 校验、FairScheduler 加权公平调度、上下文裁剪
+- 工具校验/执行、Agent 工具循环、user/session/task 预算预扣与速率令牌桶
+- spec → executor → verifier 闭环、runtime 独立 checker 容器 + workspace 快照、失败回退、spec 重写、下游 blocked
+- checkpoint / action journal / resume 回放、monitor 事件流 hook、orchestrator steer/abort、失败任务 replan
 - WebSocket 服务（认证 / 会话 / 提交 / 订阅回放 / steering / 授权）
 - 启动恢复、中断任务自动 resume、事件归档与压缩
 - 用户 tier / 额度、跨会话全局并发槽位
-- Guardrails：workspace 根目录、会话归属、镜像白名单、受保护路径、shell denylist、SSRF、WS 限流、容器加固
+- Guardrails：workspace 根目录、会话归属、镜像白名单、受保护路径、增强 shell denylist、SSRF、WS 限流、非 root / 内存 / CPU / tmpfs 容器加固
 - CI（GitHub Actions：uv sync + ruff + pytest）
 - DeepSeek tool calling、Docker 沙箱（文件挂载、断网、清理）
 

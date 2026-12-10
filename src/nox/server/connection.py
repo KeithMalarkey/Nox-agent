@@ -119,12 +119,26 @@ class ClientConnection:
         self.subscriptions[subscription_id] = state
 
         replayed = 0
-        for event in await self.server.repo.recent_events(
-            session_id, from_seq=state.last_seq, limit=2000
-        ):
-            if state.sub.matches(event):
-                await self._send_event(state, event)
-                replayed += 1
+        # Paginate instead of silently skipping everything after the first batch.
+        # Events published while we are replaying are buffered by the handler and
+        # deduplicated by seq when the cursor goes live.
+        cursor = state.last_seq
+        while True:
+            batch = await self.server.repo.recent_events(
+                session_id, from_seq=cursor, limit=2000
+            )
+            if not batch:
+                break
+            for event in batch:
+                if state.sub.matches(event):
+                    await self._send_event(state, event)
+                    replayed += 1
+            last_seq = batch[-1].seq
+            if last_seq is None or last_seq <= cursor:
+                break
+            cursor = last_seq
+            if len(batch) < 2000:
+                break
         state.live = True
         buffered, state.buffer = state.buffer, []
         for event in buffered:

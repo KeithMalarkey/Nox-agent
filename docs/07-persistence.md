@@ -9,6 +9,8 @@
 - `messages` 表存在；事件仍是事实来源。
 - 归档/压缩已实现（`storage/archive.py` + CLI `archive/compact`）。
 - 启动恢复标记 `interrupted`；`[recovery].resume_on_start` 可自动重跑。
+- 新增 `budget_accounts` / `budget_reservations`（预扣账本与 TTL）、`checkpoints`（agent messages、spec、workspace manifest）、`actions`（工具调用副作用日志）。
+- resume 会保留 task spec 并加载 checkpoint；已成功的 action 直接回放，未完成的 action 标记 `unknown`。
 
 > 状态：v0.1（提案）
 > 目标：崩溃后能恢复到"可继续执行"的状态，且全链路可审计、可 replay。

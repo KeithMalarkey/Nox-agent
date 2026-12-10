@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 
+import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from nox.config import AppConfig, AuthConfig, SandboxConfig
@@ -201,6 +202,62 @@ async def test_session_ownership_is_enforced(tmp_path: Path):
     finally:
         await ws_a.close()
         await ws_b.close()
+        await client.close()
+        await server.close()
+
+
+async def test_local_sandbox_cannot_be_exposed_on_non_loopback(tmp_path: Path):
+    config = AppConfig(data_dir=tmp_path / "data")
+    config.server.host = "0.0.0.0"
+    config.sandbox.backend = "local"
+    server = AgentServer(config)
+    with pytest.raises(RuntimeError, match="local sandbox"):
+        await server.start()
+
+
+async def test_auth_off_does_not_trust_arbitrary_tokens(tmp_path: Path):
+    server, client = await start_server(tmp_path, {}, auth_required=False)
+    ws = await client.ws_connect("/ws")
+    try:
+        login = await rpc(ws, 1, "auth.login", {"token": "alice"})
+        assert login["ok"]
+        assert login["result"]["user_id"] == "local"
+    finally:
+        await ws.close()
+        await client.close()
+        await server.close()
+
+
+async def test_completed_run_is_cleaned_up_and_session_can_be_archived(tmp_path: Path):
+    server, client = await start_server(tmp_path, ring_fakes())
+    ws = await client.ws_connect("/ws")
+    try:
+        await rpc(ws, 1, "auth.login", {"token": ""})
+        session = (await rpc(ws, 2, "session.create", {"workspace": str(tmp_path / "ws")}))[
+            "result"
+        ]
+        session_id = session["id"]
+        await rpc(ws, 3, "subscribe", {"session_id": session_id, "from_seq": 0})
+        submitted = await rpc(
+            ws,
+            4,
+            "task.submit",
+            {"session_id": session_id, "goal": "create hello.py", "decompose": False},
+        )
+        assert submitted["ok"]
+
+        for _ in range(200):
+            if not any(run.session_id == session_id for run in server.runs.values()):
+                break
+            await asyncio.sleep(0.01)
+        assert not any(run.session_id == session_id for run in server.runs.values())
+        assert session_id not in server._active_sessions
+
+        archived = await rpc(ws, 5, "session.archive", {"session_id": session_id})
+        assert archived["ok"]
+        assert archived["result"]["archive_path"]
+    finally:
+        await ws.close()
         await client.close()
         await server.close()
 

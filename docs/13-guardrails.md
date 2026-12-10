@@ -63,8 +63,11 @@ workspace_root = "~/nox-workspaces"
 - `--cap-drop ALL`
 - `--security-opt no-new-privileges`
 - `--pids-limit 512`（可配）
+- `--memory` / `--cpus` 资源上限
+- 非 root：`--user <host uid:gid>`（可用 `[sandbox].run_as_user` 覆盖）
+- `/tmp` 使用受限 tmpfs
 - `--init`
-- 每 task 一个容器，workspace 以 volume 挂载，结束 `docker rm -f`
+- 每 task 一个容器；checker 使用独立临时容器 + workspace 快照，结束 `docker rm -f`
 
 ### 3.4 模型执行
 
@@ -77,8 +80,11 @@ workspace_root = "~/nox-workspaces"
 | 循环检测 | monitor `no_progress` / `repeated_call` / `error_streak` |
 | steering 滥用 | 同一 agent 超过 2 次后 abort |
 | spec 缺陷 | malformed checks 直接回 spec，不浪费 executor |
-| 结构化输出 | `submit_spec` / `submit_verdict` 校验 schema |
+| 验收独立性 | 确定性 checks 由 runtime 在全新 checker 容器 + workspace 快照执行；verifier 只读，不能把失败改成通过 |
+| 结构化输出 | `submit_spec` / `submit_verdict` 校验 schema；verdict id 必须是 spec 中已有的 check |
 | check 校验 | 必填字段 + workspace 相对路径 |
+| 预算预扣 | user/session/task 账户预扣 + 结算，TTL 过期保守记账 |
+| 副作用对账 | `actions` 记录工具调用；成功动作 resume 时回放，unknown 动作留待对账 |
 
 ### 3.5 网络与镜像
 

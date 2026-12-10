@@ -51,6 +51,9 @@ class AgentDefaults:
     compact_threshold: float = 0.7
     keep_turns: int = 8
     max_tool_output_chars: int = 4000
+    max_context_chars: int = 120_000
+    max_output_tokens: int = 4096
+    max_depth: int = 3
 
 
 @dataclass(slots=True)
@@ -61,6 +64,10 @@ class SandboxConfig:
     pids_limit: int = 512
     cap_drop: bool = True
     no_new_privileges: bool = True
+    snapshot_checker_workspace: bool = True
+    memory_limit: str = "512m"
+    cpu_limit: float = 1.0
+    run_as_user: str = ""  # empty = host uid:gid on POSIX, root on Windows
 
 
 @dataclass(slots=True)
@@ -115,6 +122,10 @@ class GuardrailsConfig:
 class BudgetConfig:
     default_session_tokens: int = 500_000
     task_tokens: int = 90_000
+    reservation_ttl_seconds: int = 600
+    # Provider rate limiter. 0 disables it.
+    rate_tokens_per_sec: float = 0.0
+    rate_burst_tokens: int = 0
 
 
 @dataclass(slots=True)
@@ -169,7 +180,7 @@ class AppConfig:
         return self.data_dir / "nox.sqlite3"
 
     def max_depth(self) -> int:
-        return 3
+        return self.agent.max_depth
 
 
 def _apply(target: Any, data: dict[str, Any]) -> None:

@@ -23,6 +23,19 @@ async def submit_verdict(args: dict, ctx: ToolContext) -> ToolResult:
     for item in checks:
         if not isinstance(item, dict) or "id" not in item or "ok" not in item:
             return ToolResult(ok=False, error="each verdict check needs id and ok")
+    spec = ctx.extra.get("spec")
+    if isinstance(spec, dict):
+        valid_ids = {
+            str(check.get("id"))
+            for check in spec.get("checks") or []
+            if isinstance(check, dict) and check.get("id") is not None
+        }
+        unknown = [str(item.get("id")) for item in checks if str(item.get("id")) not in valid_ids]
+        if unknown:
+            return ToolResult(
+                ok=False,
+                error=f"verdict contains unknown check ids: {', '.join(unknown)}",
+            )
     verdict = {
         "passed": all(bool(item["ok"]) for item in checks),
         "checks": checks,

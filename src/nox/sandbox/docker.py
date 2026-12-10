@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -23,6 +24,9 @@ class DockerSandbox:
         pids_limit: int = 512,
         cap_drop: bool = True,
         no_new_privileges: bool = True,
+        memory_limit: str = "512m",
+        cpu_limit: float = 1.0,
+        run_as_user: str = "",
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self.name = name
@@ -30,6 +34,9 @@ class DockerSandbox:
         self.pids_limit = pids_limit
         self.cap_drop = cap_drop
         self.no_new_privileges = no_new_privileges
+        self.memory_limit = memory_limit
+        self.cpu_limit = cpu_limit
+        self.run_as_user = run_as_user
 
     @staticmethod
     def available() -> bool:
@@ -49,6 +56,7 @@ class DockerSandbox:
             raise SandboxUnavailable("sandbox.start requires an image")
         self.image = image
         self.name = self.name or f"nox-{(task_id or 'task').replace('/', '-')}"
+        mount = Path(workspace).resolve() if workspace else self.workspace
         await self._run(["docker", "rm", "-f", self.name], check=False)
         argv = [
             "docker",
@@ -61,7 +69,7 @@ class DockerSandbox:
             "--label",
             f"nox.task_id={task_id or ''}",
             "-v",
-            f"{self.workspace}:/workspace",
+            f"{mount}:/workspace",
             "-w",
             "/workspace",
             "--init",
@@ -72,6 +80,17 @@ class DockerSandbox:
             argv += ["--security-opt", "no-new-privileges"]
         if self.pids_limit:
             argv += ["--pids-limit", str(self.pids_limit)]
+        if self.memory_limit:
+            argv += ["--memory", self.memory_limit]
+        if self.cpu_limit and self.cpu_limit > 0:
+            argv += ["--cpus", str(self.cpu_limit)]
+        user = self.run_as_user
+        if not user and hasattr(os, "getuid"):
+            user = f"{os.getuid()}:{os.getgid()}"
+        if user:
+            argv += ["--user", user]
+        argv += ["--tmpfs", "/tmp:rw,noexec,nosuid,size=64m"]
+        argv += ["--env", "HOME=/tmp"]
         if not network:
             argv += ["--network", "none"]
         argv += [image, "sleep", "infinity"]
@@ -137,20 +156,25 @@ async def remove_containers(task_ids: Iterable[str]) -> int:
         return 0
     removed = 0
     for task_id in task_ids:
-        proc = await asyncio.create_subprocess_exec(
-            "docker",
-            "ps",
-            "-aq",
-            "--filter",
-            f"label=nox.task_id={task_id}",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        stdout, _ = await proc.communicate()
-        container_ids = [line for line in stdout.decode().splitlines() if line.strip()]
+        container_ids: list[str] = []
+        # A task can leave both its executor container and its checker container.
+        for label_id in (task_id, f"{task_id}-check"):
+            proc = await asyncio.create_subprocess_exec(
+                "docker",
+                "ps",
+                "-aq",
+                "--filter",
+                f"label=nox.task_id={label_id}",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await proc.communicate()
+            container_ids.extend(
+                line for line in stdout.decode().splitlines() if line.strip()
+            )
         if not container_ids:
-            # legacy name without the session prefix
-            container_ids = [f"nox-{task_id}"]
+            # legacy names without the session prefix
+            container_ids = [f"nox-{task_id}", f"nox-{task_id}-check"]
         remove = await asyncio.create_subprocess_exec(
             "docker",
             "rm",

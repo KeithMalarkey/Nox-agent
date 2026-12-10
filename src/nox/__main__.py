@@ -15,6 +15,7 @@ from .events import Event, EventBus
 from .llm.base import Usage
 from .llm.fake import FakeLLM, FakeTurn, fake_call
 from .llm.openai import OpenAICompatibleClient
+from .runtime.budget import BudgetLedger, TokenBucket
 from .runtime.deps import RuntimeDeps
 from .runtime.session import SessionRunner
 from .sandbox.factory import create_sandbox
@@ -235,7 +236,6 @@ async def _demo_ring() -> int:
         ),
         "verifier": FakeLLM(
             [
-                FakeTurn(tool_calls=[fake_call("assert.run", checks=checks)], usage=Usage(80, 10)),
                 FakeTurn(
                     tool_calls=[
                         fake_call(
@@ -310,13 +310,38 @@ async def _run(
     def sandbox_factory(session_id, task, spec):
         return create_sandbox(config.sandbox, workspace, task.id, session_id)
 
+    def checker_sandbox_factory(session_id, task, spec):
+        return create_sandbox(config.sandbox, workspace, f"{task.id}-check", session_id)
+
     deps = RuntimeDeps(
         bus=bus,
         registry=build_registry(),
         llm_factory=lambda role: llm,
         models=config.models,
         repo=repo,
+        budget=BudgetLedger(repo),
+        rate_limiter=(
+            TokenBucket(
+                config.budget.rate_burst_tokens,
+                config.budget.rate_tokens_per_sec,
+            )
+            if config.budget.rate_tokens_per_sec > 0
+            and config.budget.rate_burst_tokens > 0
+            else None
+        ),
+        budget_ttl_ms=config.budget.reservation_ttl_seconds * 1000,
         sandbox_factory=sandbox_factory,
+        checker_sandbox_factory=checker_sandbox_factory,
+        snapshot_checker_workspace=config.sandbox.snapshot_checker_workspace,
+        options=AgentOptions(
+            max_turns=config.agent.max_turns,
+            max_tool_calls_per_turn=config.agent.max_tool_calls_per_turn,
+            keep_turns=config.agent.keep_turns,
+            max_context_chars=config.agent.max_context_chars,
+            max_output_tokens=config.agent.max_output_tokens,
+            compact_threshold=config.agent.compact_threshold,
+            max_tool_output_chars=config.agent.max_tool_output_chars,
+        ),
         max_executor_retries=3,
         max_spec_retries=2,
         max_depth=config.max_depth(),

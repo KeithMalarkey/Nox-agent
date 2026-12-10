@@ -33,5 +33,8 @@ def create_sandbox(
             pids_limit=config.pids_limit,
             cap_drop=config.cap_drop,
             no_new_privileges=config.no_new_privileges,
+            memory_limit=config.memory_limit,
+            cpu_limit=config.cpu_limit,
+            run_as_user=config.run_as_user,
         )
     return LocalSandbox(workspace)

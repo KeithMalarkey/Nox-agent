@@ -7,9 +7,22 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
 
 from .base import ExecResult
+
+_SENSITIVE_ENV = re.compile(
+    r"(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.IGNORECASE
+)
+
+
+def _safe_environment() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not _SENSITIVE_ENV.search(key)
+    }
 
 
 class LocalSandbox:
@@ -24,6 +37,8 @@ class LocalSandbox:
         task_id: str | None = None,
         network: bool = False,
     ) -> None:
+        if workspace:
+            self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
 
     async def exec(
@@ -36,7 +51,7 @@ class LocalSandbox:
     ) -> ExecResult:
         workdir = self.workspace / cwd if cwd else self.workspace
         workdir.mkdir(parents=True, exist_ok=True)
-        merged = {**os.environ, **(env or {})}
+        merged = {**_safe_environment(), **(env or {})}
         proc = await asyncio.create_subprocess_shell(
             cmd,
             cwd=str(workdir),

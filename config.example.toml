@@ -25,10 +25,17 @@ max_tool_calls_per_turn = 10
 compact_threshold = 0.7
 keep_turns = 8
 max_tool_output_chars = 4000
+max_context_chars = 120000
+max_output_tokens = 4096
+max_depth = 3
 
 [budget]
 default_session_tokens = 500000
 task_tokens = 90000
+reservation_ttl_seconds = 600
+# provider 速率限制；0 表示关闭
+rate_tokens_per_sec = 0
+rate_burst_tokens = 0
 
 [sandbox]
 backend = "local"
@@ -37,6 +44,11 @@ network_default = false
 pids_limit = 512
 cap_drop = true
 no_new_privileges = true
+snapshot_checker_workspace = true
+memory_limit = "512m"
+cpu_limit = 1.0
+# 空 = POSIX 上使用宿主 uid:gid，Windows 上保持镜像默认用户
+run_as_user = ""
 
 [guardrails]
 # 空 = 不限制（本地开发）；服务端建议设置专用目录

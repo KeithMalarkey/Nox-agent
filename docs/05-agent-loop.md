@@ -97,8 +97,9 @@ agent_start
 
 ### 4.3 预算计量
 
-- 每次 provider 响应读取 usage，累计到 session。
-- 发 `budget.consumed`；请求前检查剩余额度，不足则 `budget.exceeded` 并终止 run。
+- 每次 provider 调用前按 `input_est + max_output_tokens` 预扣 user/session/task 预算，响应后按实际 usage 结算；预扣失败直接终止该 run。
+- 发 `budget.consumed` / `budget.overrun`；预扣记录带 TTL，崩溃恢复时按预扣额保守记账。
+- `[budget].rate_tokens_per_sec` / `rate_burst_tokens` 控制 provider 速率（令牌桶），与预算硬上限分离。
 - 预算按 session 预设（VIP/普通用户的额度差异见 04 文档 §3.2.1，外围能力）。
 
 ## 5. 角色差异
@@ -107,8 +108,9 @@ agent_start
 |---|---|---|---|
 | specs | 任务目标 + 依赖产物 | 只读 + `submit_spec` | 调用 `submit_spec` 提交合法 Spec 后结束 |
 | executor | Spec + workspace | 读写 + shell + web | 无 tool_calls 或显式 `finish` |
-| verifier | Spec.checks + 执行结果 | `assert.run` + 只读 | 调用 `submit_verdict` 提交逐条结果 |
+| verifier | Spec.checks + runtime 执行结果 | 只读（`fs.read/list/glob/grep`）+ `submit_verdict` | 调用 `submit_verdict` 提交逐条结果 |
 
+- **确定性 checks 由 runtime 在独立 checker 容器中执行**（同镜像、同网络策略，执行后立即销毁）；verifier 只能读取 runtime 结果并追加语义判断，不能把失败的 check 改成通过；verifier 的工具集因此是只读的。
 - `submit_spec` / `submit_verdict` 用工具调用强制结构化输出：runtime 校验 schema，失败则把错误作为 tool error 返回，让模型重试。
 - `[本项目]` 工具可返回 `terminate: true`，整批 toolResult 都终止时跳过后续 LLM 调用（pi 语义），用于 spec/verdict 一次成功即收尾。
 
@@ -139,6 +141,13 @@ agent_start
 | 工具执行失败 | 作为 tool error 回给模型 |
 | 权限拒绝 / 超时 | 作为 tool error 回给模型 |
 | 用户 abort | `agent.aborted`，释放容器 |
+
+### 8.1 Checkpoint / replay
+
+- 每个工具调用写入 `actions` 表（started / succeeded / failed / unknown）；成功动作在 resume 时直接回放结果，不重复执行。
+- 每回合结束后把 agent messages 写入 `checkpoints`；runtime checks 还会记录 spec 与 workspace manifest。
+- 恢复时保留 task spec，加载对应 role 的最新 checkpoint；未完成的尾部 tool call 会被丢弃，避免 provider 收到悬空 tool call。
+- 崩溃时未完成的 action 标记为 `unknown`，作为后续副作用对账入口。
 
 ## 9. Supervisor 的形态（已定）
 

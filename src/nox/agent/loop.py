@@ -42,6 +42,7 @@ class AgentOptions:
     max_context_chars: int = 120_000
     compact_threshold: float = 0.7
     max_tool_output_chars: int = 4000
+    max_output_tokens: int = 4096
 
 
 @dataclass(slots=True)
@@ -69,6 +70,11 @@ class Agent:
         task_id: str | None = None,
         options: AgentOptions | None = None,
         emit: Emit | None = None,
+        budget_gate: Any | None = None,
+        action_journal: Any | None = None,
+        checkpoint: Any | None = None,
+        initial_messages: list[AgentMessage] | None = None,
+        resume: bool = False,
     ) -> None:
         self.agent_id = agent_id
         self.role = role
@@ -80,6 +86,11 @@ class Agent:
         self.model = model
         self.options = options or AgentOptions()
         self.emit = emit
+        self.budget_gate = budget_gate
+        self.action_journal = action_journal
+        self.checkpoint = checkpoint
+        self.initial_messages = list(initial_messages or [])
+        self.resume = resume
         self.context = ContextManager(
             system_prompt,
             keep_turns=self.options.keep_turns,
@@ -109,7 +120,10 @@ class Agent:
         budget_remaining: int | None = None,
     ) -> AgentResult:
         self._aborted.clear()
-        await self._append(ctx, AgentMessage(role="user", content=user_input))
+        if self.initial_messages:
+            self.messages.extend(self.initial_messages)
+        if not self.resume or not self.messages:
+            await self._append(ctx, AgentMessage(role="user", content=user_input))
         await self._emit(
             "agent.started",
             role=self.role,
@@ -138,10 +152,47 @@ class Agent:
                 await self._emit("agent.message_started", turn=turn, role="assistant")
                 parts: list[str] = []
                 calls = []
-                async for event in self.llm.stream(llm_messages, tools, self.model):
-                    if self._aborted.is_set():
-                        raise AgentAborted()
-                    await self._consume_stream_event(event, turn, parts, calls, tool_name_map)
+                reservation: str | None = None
+                estimated = 0
+                before_usage = self.usage.total
+                failed = False
+                if self.budget_gate is not None:
+                    estimated = self.budget_gate.estimate(
+                        context, self.options.max_output_tokens
+                    )
+                    reservation = await self.budget_gate.reserve(estimated)
+                    if reservation is None:
+                        raise BudgetExceeded()
+                try:
+                    async for event in self.llm.stream(
+                        llm_messages,
+                        tools,
+                        self.model,
+                        max_tokens=self.options.max_output_tokens,
+                    ):
+                        if self._aborted.is_set():
+                            raise AgentAborted()
+                        await self._consume_stream_event(
+                            event, turn, parts, calls, tool_name_map
+                        )
+                except BaseException:
+                    failed = True
+                    raise
+                finally:
+                    if reservation is not None and self.budget_gate is not None:
+                        actual = self.usage.total - before_usage
+                        if actual == 0 and failed:
+                            # Provider usage may be missing after an abort/error.
+                            # Charge the reservation conservatively.
+                            actual = estimated
+                        settled = await self.budget_gate.settle(reservation, actual)
+                        if settled and settled.get("overrun"):
+                            await self._emit(
+                                "budget.overrun",
+                                reservation=reservation,
+                                actual=actual,
+                                overrun=settled["overrun"],
+                            )
 
                 text = "".join(parts)
                 assistant = AgentMessage(role="assistant", content=text, tool_calls=calls)
@@ -158,15 +209,41 @@ class Agent:
                 if budget_remaining is not None and self.usage.total > budget_remaining:
                     raise BudgetExceeded()
                 if not calls:
+                    if self.checkpoint is not None:
+                        await self.checkpoint(self.messages, turn)
                     stop_reason = "completed"
                     break
 
-                if len(calls) > self.options.max_tool_calls_per_turn:
-                    calls = calls[: self.options.max_tool_calls_per_turn]
+                # Keep the assistant message and the tool-result messages in sync.
+                # If we truncate the calls, we must still answer every tool_call id
+                # that was sent to the provider, otherwise the next request is
+                # rejected for having a dangling tool call.
+                all_calls = list(calls)
+                limit = self.options.max_tool_calls_per_turn
+                if len(all_calls) > limit:
+                    calls = all_calls[:limit]
+                    dropped = all_calls[limit:]
+                else:
+                    calls = all_calls
+                    dropped = []
 
                 results, terminated = await self._execute_tools(calls, ctx, turn)
+                for call in dropped:
+                    error = f"tool call limit exceeded ({limit} per turn); call not executed"
+                    await self._emit(
+                        "tool.completed",
+                        tool=call.name,
+                        call_id=call.id,
+                        ok=False,
+                        error=error,
+                        exit_code=None,
+                        duration_ms=0,
+                        terminate=False,
+                        turn=turn,
+                    )
+                    results.append(ToolResult(ok=False, error=error))
                 tool_results = [r.to_dict() for r in results]
-                for call, result in zip(calls, results):
+                for call, result in zip(all_calls, results):
                     tool_trace.append(
                         {
                             "name": call.name,
@@ -194,6 +271,8 @@ class Agent:
                         for call, result in zip(calls, results)
                     ],
                 )
+                if self.checkpoint is not None:
+                    await self.checkpoint(self.messages, turn)
                 if terminated:
                     stop_reason = "terminated"
                     break
@@ -270,7 +349,59 @@ class Agent:
             args=call.arguments,
             turn=turn,
         )
-        result = await self.registry.execute(call.name, call.arguments, ctx)
+        action_id = f"{self.task_id or self.session_id}:{call.id}"
+        spec = self.registry.get_spec(call.name)
+        # Submit/interaction tools mutate the tool context rather than an
+        # external side effect; replaying just the result would lose the
+        # spec/verdict/plan. Re-execute them instead of journaling.
+        journal = (
+            self.action_journal
+            if self.action_journal is not None
+            and not (spec is not None and spec.category in {"submit", "interaction"})
+            else None
+        )
+        if journal is not None:
+            prior = await journal.start(
+                action_id, call.name, call.arguments
+            )
+            if prior is not None and prior.get("status") == "succeeded" and prior.get("result"):
+                raw = prior["result"]
+                result = ToolResult(
+                    ok=bool(raw.get("ok")),
+                    data=raw.get("data"),
+                    error=raw.get("error"),
+                    output_ref=raw.get("output_ref"),
+                    exit_code=raw.get("exit_code"),
+                    duration_ms=int(raw.get("duration_ms") or 0),
+                    truncated=bool(raw.get("truncated")),
+                    terminate=bool(raw.get("terminate")),
+                )
+                await self._emit(
+                    "tool.completed",
+                    tool=call.name,
+                    call_id=call.id,
+                    ok=result.ok,
+                    error=result.error,
+                    exit_code=result.exit_code,
+                    duration_ms=result.duration_ms,
+                    terminate=False,
+                    turn=turn,
+                    replayed=True,
+                )
+                return result
+
+        # The tool list sent to the provider is only a hint. Enforce the role's
+        # allowlist here as well so a hallucinated or injected tool call cannot
+        # cross role boundaries (e.g. verifier -> fs.write).
+        if call.name not in self.tool_names:
+            result = ToolResult(
+                ok=False,
+                error=f"tool {call.name!r} is not allowed for role {self.role!r}",
+            )
+        else:
+            result = await self.registry.execute(call.name, call.arguments, ctx)
+        if journal is not None:
+            await journal.finish(action_id, result.to_dict(), ok=result.ok)
         await self._emit(
             "tool.completed",
             tool=call.name,

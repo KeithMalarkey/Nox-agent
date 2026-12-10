@@ -9,7 +9,9 @@ ROLE_TOOLS: dict[str, list[str]] = {
     "decomposer": ["fs.read", "fs.list", "fs.glob", "fs.grep", "submit_plan", "ask_user"],
     "specs": ["fs.read", "fs.list", "fs.glob", "fs.grep", "submit_spec", "ask_user"],
     "executor": ["fs.read", "fs.write", "fs.edit", "fs.list", "fs.glob", "fs.grep", "shell", "web.fetch"],
-    "verifier": ["assert.run", "fs.read", "fs.list", "submit_verdict"],
+    # Deterministic checks are executed by the runtime. The verifier is
+    # intentionally read-only so it cannot mutate the workspace after checks run.
+    "verifier": ["fs.read", "fs.list", "fs.glob", "fs.grep", "submit_verdict"],
     "supervisor": ["task.update", "ask_user", "agent.message"],
 }
 

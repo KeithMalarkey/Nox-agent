@@ -35,6 +35,7 @@ async def recover(
 ) -> RecoveryReport:
     report = RecoveryReport()
     sessions = await repo.list_sessions_by_status(SessionStatus.RUNNING)
+    await repo.expire_budget_reservations()
     for session in sessions:
         report.sessions.append(session.id)
         await repo.set_session_status(session.id, SessionStatus.RECOVERING)
@@ -46,6 +47,7 @@ async def recover(
                 report.interrupted_tasks += 1
 
         report.lost_agents += await repo.mark_agents_lost(session.id)
+        await repo.mark_actions_unknown(session.id)
         if cleanup_containers is not None:
             report.removed_containers += await cleanup_containers(session.id)
 

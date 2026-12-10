@@ -4,11 +4,24 @@ from __future__ import annotations
 
 import fnmatch
 import ipaddress
+import re
 import socket
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from ..config import GuardrailsConfig
+
+_DANGEROUS_SHELL = (
+    re.compile(r"\brm\s+(?:-[a-z]*[rf][a-z]*\s+)+/(?:\s|$|\*)"),
+    re.compile(r"\brm\s+-rf\s+(?:~|\$home)(?:\s|$)"),
+    re.compile(r"\b(?:curl|wget)\b[^|]*\|\s*(?:sh|bash|zsh)\b"),
+    re.compile(r"\bbase64\s+-d\b[^|]*\|\s*(?:sh|bash|zsh)\b"),
+    re.compile(r"\bchmod\s+-r\s+777\s+/(?:\s|$)"),
+    re.compile(r"\b(?:shutdown|reboot|poweroff|halt)\b"),
+    re.compile(r"\bmkfs(?:\.[a-z0-9]+)?\b"),
+    re.compile(r"\bdd\s+if=.*\bof=/dev/"),
+    re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:"),
+)
 
 
 class PolicyEngine:
@@ -60,10 +73,14 @@ class PolicyEngine:
 
     # ----------------------------------------------------------------- shell
     def check_shell(self, cmd: str) -> tuple[bool, str]:
-        lowered = cmd.lower()
+        # Normalize whitespace so "rm   -rf  /" cannot bypass substring checks.
+        normalized = " ".join(cmd.lower().split())
         for pattern in self.config.deny_shell_patterns:
-            if pattern.lower() in lowered:
+            if " ".join(pattern.lower().split()) in normalized:
                 return False, f"shell command denied by pattern {pattern!r}"
+        for pattern in _DANGEROUS_SHELL:
+            if pattern.search(normalized):
+                return False, "shell command denied by dangerous-command policy"
         return True, ""
 
     # ------------------------------------------------------------------- urls
